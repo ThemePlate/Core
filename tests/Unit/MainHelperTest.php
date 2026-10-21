@@ -205,6 +205,34 @@ class MainHelperTest extends TestCase {
 		}
 	}
 
+
+	public function test_is_complete_with_multiple_or_groups(): void {
+		$expected = array(
+			'important',
+			array( 'a', 'b' ),
+			array( 'c', 'd' ),
+		);
+
+		$config_both = array(
+			'important' => true,
+			'a'         => true,
+			'c'         => true,
+		);
+		$this->assertTrue( MainHelper::is_complete( $config_both, $expected ) );
+
+		$config_missing_first = array(
+			'important' => true,
+			'c'         => true,
+		);
+		$this->assertFalse( MainHelper::is_complete( $config_missing_first, $expected ) );
+
+		$config_missing_second = array(
+			'important' => true,
+			'b'         => true,
+		);
+		$this->assertFalse( MainHelper::is_complete( $config_missing_second, $expected ) );
+	}
+
 	public function test_for_repeatable_with_empty_array(): void {
 		$this->assertFalse( MainHelper::for_repeatable( array() ) );
 	}

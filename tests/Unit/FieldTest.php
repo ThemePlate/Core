@@ -543,4 +543,86 @@ class FieldTest extends TestCase {
 		$this->assertIsString( $output );
 		$this->assertStringContainsString( 'test_group_visible', $output );
 	}
+
+
+	public function test_color_field_render_with_empty_default(): void {
+		$field = new \ThemePlate\Core\Field\ColorField(
+			'test_color',
+			array(
+				'default' => array(),
+			)
+		);
+
+		$field->set_id( 'test_color' );
+		$field->set_name( 'test_color' );
+
+		ob_start();
+		$field->render( '' );
+		$output = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'themeplate-color-picker', $output );
+	}
+
+	public function test_check_repeatable_multiple_with_empty_default(): void {
+		$field = new \ThemePlate\Core\Field\SelectField(
+			'test_select',
+			array(
+				'repeatable' => true,
+				'multiple'   => true,
+				'default'    => array(),
+			)
+		);
+
+		$config = $field->get_config();
+
+		$this->assertSame( array(), $config['default'] );
+	}
+
+	public function test_repeatable_field_render_without_wp_version(): void {
+		$field = new \ThemePlate\Core\Field\InputField(
+			'test',
+			array(
+				'repeatable' => true,
+			)
+		);
+
+		$field->set_id( 'test' );
+		$field->set_name( 'test' );
+
+		$value = array( 'one', 'two' );
+		$field->maybe_adjust( $value );
+
+		$fields = new \ThemePlate\Core\Fields( array() );
+
+		$saved_wp_version = $GLOBALS['wp_version'] ?? null;
+		$deprecations     = array();
+
+		try {
+			unset( $GLOBALS['wp_version'] );
+
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+			set_error_handler(
+				static function ( int $errno, string $errstr ) use ( &$deprecations ): bool {
+					$deprecations[] = $errstr;
+
+					return true;
+				},
+				E_DEPRECATED
+			);
+
+			ob_start();
+			$fields->layout( $field, $value );
+			$output = (string) ob_get_clean();
+		} finally {
+			restore_error_handler();
+
+			if ( null !== $saved_wp_version ) {
+				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$GLOBALS['wp_version'] = $saved_wp_version;
+			}
+		}
+
+		$this->assertStringContainsString( 'themeplate-clone', $output );
+		$this->assertSame( array(), $deprecations, 'version_compare() should not receive a null $wp_version' );
+	}
 }

@@ -652,4 +652,21 @@ class FieldsHelperTest extends TestCase {
 		);
 		FormHelperTest::render_no_issues( $field );
 	}
+
+
+	public function test_link_with_flat_string_default(): void {
+		$fields = new \ThemePlate\Core\Fields(
+			array(
+				'test' => array(
+					'type'    => 'link',
+					'default' => array( 'https://example.com', 'https://test.com' ),
+				),
+			)
+		);
+
+		$collection = $fields->get_collection();
+		$field      = $collection['test'];
+
+		$this->assertInstanceOf( \ThemePlate\Core\Field\LinkField::class, $field );
+	}
 }

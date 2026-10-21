@@ -69,4 +69,29 @@ class ConfigRepositoryTest extends TestCase {
 		$this->assertSame( 'hooray!', $this->repository->retrieve( 'prefix_that', '123' ) );
 		$this->assertSame( 'tester', $this->repository->retrieve( 'prefix_then', '0' ) );
 	}
+
+	public function test_search_unknown_returns_same_instance(): void {
+		$first  = $this->repository->search( 'nonexistent' );
+		$second = $this->repository->search( 'nonexistent' );
+
+		$this->assertSame( $first, $second );
+	}
+
+
+	public function test_search_before_store_does_not_mask_later_registration(): void {
+		$this->repository->search( 'prefix_test' );
+
+		$fields = new Fields(
+			array(
+				'test' => array(
+					'type' => 'type',
+				),
+			)
+		);
+		$config = new Config( 'prefix_', $fields );
+
+		$this->repository->store( $config );
+
+		$this->assertInstanceOf( Field\TypeField::class, $this->repository->search( 'prefix_test' ) );
+	}
 }

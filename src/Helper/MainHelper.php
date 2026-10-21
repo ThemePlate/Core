@@ -72,13 +72,15 @@ class MainHelper {
 
 		foreach ( $expected as $key ) {
 			if ( is_array( $key ) ) {
-				$result = false;
+				$group = false;
 
 				foreach ( $key as $k ) {
 					if ( array_key_exists( $k, $config ) ) {
-						$result = true;
+						$group = true;
 					}
 				}
+
+				$result = $result && $group;
 			} elseif ( ! array_key_exists( $key, $config ) ) {
 				return false;
 			}

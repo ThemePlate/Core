@@ -153,6 +153,7 @@ abstract class Field {
 				! is_array( $config['default'] ) ||
 				(
 					static::MULTIPLE_ABLE && $config['multiple'] &&
+					! empty( $config['default'] ) &&
 					(
 						! is_array( $config['default'][0] )
 					)

@@ -133,7 +133,7 @@ class Fields {
 			echo '<div class="themeplate-handle"></div>';
 			$field->render( $value );
 
-		if ( version_compare( $wp_version, '6.9', '<' ) ) {
+		if ( version_compare( $wp_version ?? '0', '6.9', '<' ) ) {
 			echo '<button type="button" class="button-link attachment-close media-modal-icon"><span class="screen-reader-text">Remove</span></button>';
 		} else {
 			echo '<button type="button" class="button-link attachment-close"><span class="media-modal-icon" aria-hidden="true"></span><span class="screen-reader-text">Remove</span></button>';
