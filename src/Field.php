@@ -62,6 +62,7 @@ abstract class Field {
 	 */
 	protected array $config;
 	protected string $data_key;
+	protected string $current_id = '';
 	/**
 	 * @var mixed
 	 */
@@ -217,6 +218,13 @@ abstract class Field {
 	}
 
 
+	public function set_current_id( string $current_id ): void {
+
+		$this->current_id = $current_id;
+
+	}
+
+
 	public function get_classname(): string {
 
 		$classes = array(
@@ -266,7 +274,7 @@ abstract class Field {
 			$value = (array) $value;
 		}
 
-		if ( is_array( static::DEFAULT_VALUE ) && ! MainHelper::is_sequential( $value ) ) {
+		if ( is_array( static::DEFAULT_VALUE ) && ! empty( $value ) && ! MainHelper::is_sequential( $value ) ) {
 			$value = array( $value );
 		}
 

@@ -168,19 +168,23 @@ class TypeField extends Field {
 
 		self::maybe_invalid( __FUNCTION__ );
 
-		$return   = array(
+		$return    = array(
 			'results'    => array(),
 			'pagination' => array(
 				'more' => false,
 			),
 		);
-		$defaults = array(
+		$options   = $_GET['options'] ?? array();
+		$page      = $_GET['_page'] ?? array();
+		$paged     = (int) ( $page['paged'] ?? 0 );
+		$defaults  = array(
 			'post_status'    => 'publish',
 			's'              => $_GET['search'] ?? '',
 			'posts_per_page' => isset( $_GET['ids__in'] ) ? -1 : self::$count,
 			'post__in'       => $_GET['ids__in'] ?? '',
 		);
-		$is_multi = is_array( $_GET['options']['post_type'] ) && 1 < count( $_GET['options']['post_type'] );
+		$post_type = $options['post_type'] ?? array();
+		$is_multi  = is_array( $post_type ) && 1 < count( $post_type );
 
 		if ( $is_multi ) {
 			$defaults['orderby'] = array(
@@ -188,9 +192,9 @@ class TypeField extends Field {
 			);
 		}
 
-		$query = new WP_Query( array_merge( $defaults, $_GET['options'], $_GET['_page'] ) );
+		$query = new WP_Query( array_merge( $defaults, $options, $page ) );
 
-		if ( $_GET['_page']['paged'] < $query->max_num_pages ) {
+		if ( $paged < $query->max_num_pages ) {
 			$return['pagination']['more'] = true;
 		}
 
@@ -242,6 +246,8 @@ class TypeField extends Field {
 				'more' => false,
 			),
 		);
+		$page     = $_GET['_page'] ?? array();
+		$paged    = (int) ( $page['paged'] ?? 0 );
 		$defaults = array(
 			'search'  => isset( $_GET['search'] ) ? '*' . $_GET['search'] . '*' : '',
 			'number'  => isset( $_GET['ids__in'] ) ? -1 : self::$count,
@@ -249,9 +255,9 @@ class TypeField extends Field {
 		);
 		$roles    = $_GET['options']['role'] ?? array();
 		$is_multi = empty( $roles ) ? true : is_array( $roles ) && 1 < count( $roles );
-		$query    = new WP_User_Query( array_merge( $defaults, $_GET['options'] ?? array(), $_GET['_page'] ) );
+		$query    = new WP_User_Query( array_merge( $defaults, $_GET['options'] ?? array(), $page ) );
 
-		if ( $_GET['_page']['paged'] < ceil( $query->get_total() / self::$count ) ) {
+		if ( $paged < ceil( $query->get_total() / self::$count ) ) {
 			$return['pagination']['more'] = true;
 		}
 

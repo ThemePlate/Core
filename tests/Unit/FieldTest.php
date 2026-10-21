@@ -10,8 +10,10 @@ use PHPUnit\Framework\TestCase;
 use ThemePlate\Core\Field;
 use ThemePlate\Core\Field\FileField;
 use ThemePlate\Core\Field\InputField;
+use ThemePlate\Core\Field\GroupField;
 use ThemePlate\Core\Field\LinkField;
 use ThemePlate\Core\Helper\FormHelper;
+use ThemePlate\Core\Fields;
 
 class FieldTest extends TestCase {
 	public function for_default_can_be_an_array(): array {
@@ -456,5 +458,89 @@ class FieldTest extends TestCase {
 
 		$this->assertSame( $expected, $field->get_config( 'default' ) );
 		FormHelperTest::render_no_issues( $field );
+	}
+
+
+	public function test_maybe_adjust_value_group_empty_array(): void {
+		$field = new GroupField(
+			'test',
+			array(
+				'repeatable' => true,
+				'minimum'    => 1,
+				'fields'     => new Fields( array() ),
+			)
+		);
+
+		$value = array();
+		$field->maybe_adjust( $value );
+
+		$this->assertSame( array( array() ), $value );
+	}
+
+
+	public function test_group_field_nested_hide_on_excludes_sub_field(): void {
+		$fields = new \ThemePlate\Core\Fields(
+			array(
+				'visible' => array(
+					'type'    => 'text',
+					'default' => 'yes',
+				),
+				'hidden'  => array(
+					'type'    => 'text',
+					'default' => 'no',
+					'hide_on' => array(
+						'key'   => 'id',
+						'value' => '42',
+					),
+				),
+			)
+		);
+
+		$field = new GroupField( 'test_group', array( 'fields' => $fields ) );
+		$field->set_id( 'test_group' );
+		$field->set_name( 'test_group' );
+
+		$field->set_current_id( '42' );
+
+		ob_start();
+		$field->render(
+			array(
+				'visible' => 'yes',
+				'hidden'  => 'no',
+			)
+		);
+		$output = ob_get_clean();
+
+		$this->assertIsString( $output );
+		$this->assertStringContainsString( 'test_group_visible', $output );
+		$this->assertStringNotContainsString( 'test_group_hidden', $output );
+	}
+
+	public function test_group_field_nested_show_on_includes_sub_field(): void {
+		$fields = new \ThemePlate\Core\Fields(
+			array(
+				'visible' => array(
+					'type'    => 'text',
+					'default' => 'yes',
+					'show_on' => array(
+						'key'   => 'id',
+						'value' => '42',
+					),
+				),
+			)
+		);
+
+		$field = new GroupField( 'test_group', array( 'fields' => $fields ) );
+		$field->set_id( 'test_group' );
+		$field->set_name( 'test_group' );
+
+		$field->set_current_id( '42' );
+
+		ob_start();
+		$field->render( array( 'visible' => 'yes' ) );
+		$output = ob_get_clean();
+
+		$this->assertIsString( $output );
+		$this->assertStringContainsString( 'test_group_visible', $output );
 	}
 }

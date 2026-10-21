@@ -208,4 +208,37 @@ class MainHelperTest extends TestCase {
 	public function test_for_repeatable_with_empty_array(): void {
 		$this->assertFalse( MainHelper::for_repeatable( array() ) );
 	}
+
+	public function test_fool_proof_preserves_invokable_callable(): void {
+		$callable = new class() {
+			public function __invoke(): bool {
+				return true;
+			}
+		};
+		$defaults = array( 'array' => array() );
+		$options  = array( 'array' => $callable );
+
+		$result = MainHelper::fool_proof( $defaults, $options );
+
+		$this->assertSame( $callable, $result['array'] );
+	}
+
+	public function test_fool_proof_preserves_static_method_callable(): void {
+		$callable = array( 'DateTime', 'createFromFormat' );
+		$defaults = array( 'array' => array() );
+		$options  = array( 'array' => $callable );
+
+		$result = MainHelper::fool_proof( $defaults, $options );
+
+		$this->assertSame( $callable, $result['array'] );
+	}
+
+	public function test_fool_proof_still_casts_normal_array(): void {
+		$defaults = array( 'array' => array() );
+		$options  = array( 'array' => array( 'post_type' => 'page' ) );
+
+		$result = MainHelper::fool_proof( $defaults, $options );
+
+		$this->assertSame( array( 'post_type' => 'page' ), $result['array'] );
+	}
 }

@@ -73,9 +73,15 @@ class Fields {
 	/**
 	 * @param mixed $value
 	 */
-	public function layout( Field $field, $value ): void {
+	public function layout( Field $field, $value, string $current_id = '' ): void {
 
 		$field->maybe_adjust( $value );
+
+		$field->set_current_id( $current_id );
+
+		if ( ! MetaHelper::should_display( $field->get_config(), $current_id ) ) {
+			return;
+		}
 
 		$field_config = $field->get_config();
 

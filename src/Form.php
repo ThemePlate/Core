@@ -167,7 +167,7 @@ abstract class Form implements FieldsInterface {
 				$value = $this->handler->get_value( $field, $prefix, $current_id );
 
 				MainHelper::maybe_adjust( $field, $value );
-				$this->fields->layout( $field, $value );
+				$this->fields->layout( $field, $value, $current_id );
 			}
 		}
 

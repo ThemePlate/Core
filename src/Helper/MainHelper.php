@@ -25,6 +25,10 @@ class MainHelper {
 
 		/** @var array<string, mixed> $defaults */
 		foreach ( $defaults as $key => $value ) {
+			if ( is_callable( $result[ $key ] ) ) {
+				continue;
+			}
+
 			if ( is_array( $value ) ) {
 				$result[ $key ] = (array) $result[ $key ];
 			}
