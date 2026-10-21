@@ -238,6 +238,13 @@ abstract class Field {
 	}
 
 
+	protected function required_attr(): string {
+
+		return $this->get_config( 'required' ) ? ' required="required"' : '';
+
+	}
+
+
 	/**
 	 * @return mixed
 	 */

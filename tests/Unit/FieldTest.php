@@ -625,4 +625,43 @@ class FieldTest extends TestCase {
 		$this->assertStringContainsString( 'themeplate-clone', $output );
 		$this->assertSame( array(), $deprecations, 'version_compare() should not receive a null $wp_version' );
 	}
+
+
+	public function test_required_attr_when_required(): void {
+		$field = new \ThemePlate\Core\Field\InputField(
+			'test',
+			array(
+				'required' => true,
+			)
+		);
+
+		$field->set_id( 'test' );
+		$field->set_name( 'test' );
+
+		ob_start();
+		$field->render( '' );
+		$output = ob_get_clean();
+
+		$this->assertIsString( $output );
+		$this->assertStringContainsString( 'required="required"', $output );
+	}
+
+	public function test_required_attr_when_not_required(): void {
+		$field = new \ThemePlate\Core\Field\InputField(
+			'test',
+			array(
+				'required' => false,
+			)
+		);
+
+		$field->set_id( 'test' );
+		$field->set_name( 'test' );
+
+		ob_start();
+		$field->render( '' );
+		$output = ob_get_clean();
+
+		$this->assertIsString( $output );
+		$this->assertStringNotContainsString( 'required', $output );
+	}
 }
