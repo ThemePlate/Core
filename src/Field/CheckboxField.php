@@ -38,15 +38,16 @@ class CheckboxField extends Field {
 
 	public function render( $value ): void {
 
-		$seq = MainHelper::is_sequential( $this->get_options() );
-		$tag = 'checklist' === $this->get_config( 'type' ) ? 'p' : 'span';
+		$options = $this->get_options();
+		$seq     = MainHelper::is_sequential( $options );
+		$tag     = 'checklist' === $this->get_config( 'type' ) ? 'p' : 'span';
 
 		echo '<input type="hidden" name="' . esc_attr( $this->get_config( 'name' ) ) . '" />';
 
-		if ( ! empty( $this->get_options() ) ) {
+		if ( ! empty( $options ) ) {
 			echo '<fieldset id="' . esc_attr( $this->get_config( 'id' ) ) . '">';
 
-			foreach ( $this->get_options() as $option_value => $option_label ) {
+			foreach ( $options as $option_value => $option_label ) {
 				$option_value = ( $seq ? (int) $option_value + 1 : $option_value );
 
 				echo '<' . esc_attr( $tag ) . '>';
