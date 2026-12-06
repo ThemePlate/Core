@@ -21,9 +21,9 @@ class NumberField extends Field {
 				id="' . esc_attr( $this->get_config( 'id' ) ) . '"
 				value="' . esc_attr( $value ) . '"';
 
-		if ( ! empty( $this->get_config( 'options' ) ) ) {
-			foreach ( $this->get_config( 'options' ) as $option_key => $option_value ) {
-				echo esc_attr( $option_key ) . '="' . esc_attr( $option_value ) . '"';
+		if ( ! empty( $this->get_options() ) ) {
+			foreach ( $this->get_options() as $option_key => $option_value ) {
+				echo esc_attr( (string) $option_key ) . '="' . esc_attr( $option_value ) . '"';
 			}
 		}
 

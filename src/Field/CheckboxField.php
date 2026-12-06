@@ -19,7 +19,7 @@ class CheckboxField extends Field {
 
 	protected function initialize(): void {
 
-		if ( ! empty( $this->get_config( 'options' ) ) ) {
+		if ( ! empty( $this->get_options() ) ) {
 			if ( ! is_array( $this->config['default'] ) ) {
 				$result = json_decode( $this->config['default'], true );
 
@@ -38,19 +38,19 @@ class CheckboxField extends Field {
 
 	public function render( $value ): void {
 
-		$seq = MainHelper::is_sequential( $this->get_config( 'options' ) );
+		$seq = MainHelper::is_sequential( $this->get_options() );
 		$tag = 'checklist' === $this->get_config( 'type' ) ? 'p' : 'span';
 
 		echo '<input type="hidden" name="' . esc_attr( $this->get_config( 'name' ) ) . '" />';
 
-		if ( ! empty( $this->get_config( 'options' ) ) ) {
+		if ( ! empty( $this->get_options() ) ) {
 			echo '<fieldset id="' . esc_attr( $this->get_config( 'id' ) ) . '">';
 
-			foreach ( $this->get_config( 'options' ) as $option_value => $option_label ) {
-				$option_value = ( $seq ? $option_value + 1 : $option_value );
+			foreach ( $this->get_options() as $option_value => $option_label ) {
+				$option_value = ( $seq ? (int) $option_value + 1 : $option_value );
 
 				echo '<' . esc_attr( $tag ) . '>';
-				echo '<label><input type="checkbox" name="' . esc_attr( $this->get_config( 'name' ) ) . '[]" value="' . esc_attr( $option_value ) . '"';
+				echo '<label><input type="checkbox" name="' . esc_attr( $this->get_config( 'name' ) ) . '[]" value="' . esc_attr( (string) $option_value ) . '"';
 
 				if ( in_array( (string) $option_value, MainHelper::values_to_string( (array) $value ), true ) ) {
 					echo ' checked="checked"';

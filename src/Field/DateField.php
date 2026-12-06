@@ -28,9 +28,9 @@ class DateField extends Field {
 					value="' . esc_attr( implode( ',', (array) $value ) ) . '"
 					' . ( $this->get_config( 'none' ) ? ' data-none="true"' : '' );
 
-			if ( ! empty( $this->get_config( 'options' ) ) ) {
-				foreach ( $this->get_config( 'options' ) as $option_key => $option_value ) {
-					echo 'data-date-' . esc_attr( $option_key ) . '="' . esc_attr( $option_value ) . '"';
+			if ( ! empty( $this->get_options() ) ) {
+				foreach ( $this->get_options() as $option_key => $option_value ) {
+					echo 'data-date-' . esc_attr( (string) $option_key ) . '="' . esc_attr( $option_value ) . '"';
 				}
 			}
 
@@ -46,9 +46,9 @@ class DateField extends Field {
 					value="' . esc_attr( $value ) . '"
 					' . ( $this->get_config( 'none' ) ? ' data-none="true"' : '' );
 
-			if ( ! empty( $this->get_config( 'options' ) ) ) {
-				foreach ( $this->get_config( 'options' ) as $option_key => $option_value ) {
-					echo 'data-date-' . esc_attr( $option_key ) . '="' . esc_attr( $option_value ) . '"';
+			if ( ! empty( $this->get_options() ) ) {
+				foreach ( $this->get_options() as $option_key => $option_value ) {
+					echo 'data-date-' . esc_attr( (string) $option_key ) . '="' . esc_attr( $option_value ) . '"';
 				}
 			}
 
