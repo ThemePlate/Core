@@ -97,6 +97,15 @@ class TypeField extends Field {
 	}
 
 
+	private static function sign( string $action, string $options ): string {
+
+		$message = implode( '|', array( $action, get_current_user_id(), get_current_blog_id(), $options ) );
+
+		return hash_hmac( 'sha256', $message, wp_salt( 'nonce' ) );
+
+	}
+
+
 	public function render( $value ): void {
 
 		$config_options = $this->get_options();
@@ -132,10 +141,15 @@ class TypeField extends Field {
 			echo '<option value="' . esc_attr( $item ) . '" selected="selected">' . esc_html( $item ) . '</option>';
 		}
 
+		$action  = static::get_action_name( $type );
+		$options = (string) wp_json_encode( $args, JSON_NUMERIC_CHECK );
+
 		echo '</select>';
 		echo '<div class="select2-options"
-				data-action="' . esc_attr( static::get_action_name( $type ) ) . '"
-				data-options="' . esc_attr( (string) wp_json_encode( $args, JSON_NUMERIC_CHECK ) ) . '"
+				data-action="' . esc_attr( $action ) . '"
+				data-options="' . htmlspecialchars( $options, ENT_QUOTES, 'UTF-8' ) . '"' . // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Double-encodes and skips the attribute_escape filter, so the signed JSON survives the round trip.
+				'
+				data-signature="' . esc_attr( self::sign( $action, $options ) ) . '"
 				data-value="' . esc_attr( (string) wp_json_encode( array() === $value ? '' : $value, JSON_NUMERIC_CHECK ) ) . '"
 				></div>';
 
@@ -159,20 +173,20 @@ class TypeField extends Field {
 
 		self::maybe_invalid( __FUNCTION__ );
 
+		$options   = self::verified_options( 'post' );
+		$ids       = self::requested_ids();
+		$page      = self::requested_page();
+		$paged     = $page['paged'] ?? 0;
 		$return    = array(
 			'results'    => array(),
 			'pagination' => array(
 				'more' => false,
 			),
 		);
-		$options   = $_GET['options'] ?? array();
-		$page      = $_GET['_page'] ?? array();
-		$paged     = (int) ( $page['paged'] ?? 0 );
 		$defaults  = array(
 			'post_status'    => 'publish',
-			's'              => $_GET['search'] ?? '',
-			'posts_per_page' => isset( $_GET['ids__in'] ) ? -1 : self::$count,
-			'post__in'       => $_GET['ids__in'] ?? '',
+			's'              => self::request_search() ?? '',
+			'posts_per_page' => array() === $ids ? self::$count : -1,
 		);
 		$post_type = $options['post_type'] ?? array();
 		$is_multi  = is_array( $post_type ) && 1 < count( $post_type );
@@ -183,7 +197,18 @@ class TypeField extends Field {
 			);
 		}
 
-		$query = new WP_Query( array_merge( $defaults, $options, $page ) );
+		$query    = new WP_Query();
+		$restrict = static function ( $posts, WP_Query $current ) use ( $query, $ids ) {
+			if ( $current !== $query ) {
+				return $posts;
+			}
+
+			return self::restrict_posts_request( $posts, $current, $ids );
+		};
+
+		add_filter( 'posts_pre_query', $restrict, PHP_INT_MAX, 2 );
+		$query->query( array_merge( $defaults, $options, $page ) );
+		remove_filter( 'posts_pre_query', $restrict, PHP_INT_MAX );
 
 		if ( $paged < $query->max_num_pages ) {
 			$return['pagination']['more'] = true;
@@ -231,22 +256,39 @@ class TypeField extends Field {
 
 		self::maybe_invalid( __FUNCTION__ );
 
+		$options  = self::verified_options( 'user' );
+		$ids      = self::requested_ids();
+		$page     = self::requested_page();
+		$paged    = $page['paged'] ?? 0;
+		$search   = self::request_search();
 		$return   = array(
 			'results'    => array(),
 			'pagination' => array(
 				'more' => false,
 			),
 		);
-		$page     = $_GET['_page'] ?? array();
-		$paged    = (int) ( $page['paged'] ?? 0 );
 		$defaults = array(
-			'search'  => isset( $_GET['search'] ) ? '*' . $_GET['search'] . '*' : '',
-			'number'  => isset( $_GET['ids__in'] ) ? -1 : self::$count,
-			'include' => $_GET['ids__in'] ?? '',
+			'search' => null !== $search ? '*' . $search . '*' : '',
+			'number' => array() === $ids ? self::$count : -1,
 		);
-		$roles    = $_GET['options']['role'] ?? array();
+		$roles    = $options['role'] ?? array();
 		$is_multi = empty( $roles ) ? true : is_array( $roles ) && 1 < count( $roles );
-		$query    = new WP_User_Query( array_merge( $defaults, $_GET['options'] ?? array(), $page ) );
+		$query    = new WP_User_Query();
+		$narrow   = static function ( WP_User_Query $current ) use ( $query, $ids ): void {
+			global $wpdb;
+
+			if ( $current === $query ) {
+				$current->query_where .= " AND {$wpdb->users}.ID IN (" . implode( ',', $ids ) . ')';
+			}
+		};
+
+		if ( array() !== $ids ) {
+			add_action( 'pre_user_query', $narrow, PHP_INT_MAX );
+		}
+
+		$query->prepare_query( array_merge( $defaults, $options, $page ) );
+		remove_action( 'pre_user_query', $narrow, PHP_INT_MAX );
+		$query->query();
 
 		if ( $paged < ceil( $query->get_total() / self::$count ) ) {
 			$return['pagination']['more'] = true;
@@ -299,30 +341,47 @@ class TypeField extends Field {
 
 		self::maybe_invalid( __FUNCTION__ );
 
+		$options  = self::verified_options( 'term' );
+		$ids      = self::requested_ids();
+		$paged    = self::requested_page()['paged'] ?? 0;
 		$return   = array(
 			'results'    => array(),
 			'pagination' => array(
 				'more' => false,
 			),
 		);
-		$paged    = (int) ( $_GET['_page']['paged'] ?? 0 );
-		$offset   = ( $paged > 0 ) ? self::$count * ( $paged - 1 ) : 0;
 		$defaults = array(
-			'search'  => $_GET['search'] ?? '',
-			'number'  => isset( $_GET['ids__in'] ) ? 0 : self::$count,
-			'include' => $_GET['ids__in'] ?? '',
-			'offset'  => $offset,
+			'search' => self::request_search() ?? '',
+			'number' => array() === $ids ? self::$count : 0,
+			'offset' => ( $paged > 0 ) ? self::$count * ( $paged - 1 ) : 0,
 		);
-		$total    = wp_count_terms( $_GET['options'] ?? array() );
-		$taxonomy = $_GET['options']['taxonomy'] ?? array();
+		$total    = wp_count_terms( $options );
+		$taxonomy = $options['taxonomy'] ?? array();
 		$is_multi = empty( $taxonomy ) ? true : is_array( $taxonomy ) && 1 < count( $taxonomy );
-		$query    = new WP_Term_Query( array_merge( $defaults, $_GET['options'] ?? array() ) );
+		$marker   = self::ACTION_PREFIX . 'ids__in';
+		$narrow   = static function ( array $clauses, $taxonomies, array $args ) use ( $marker, $ids ): array {
+			if ( ( $args[ $marker ] ?? null ) === $ids ) {
+				$clauses['where'] .= ( '' === $clauses['where'] ? '' : ' AND ' ) . 't.term_id IN (' . implode( ',', $ids ) . ')';
+			}
+
+			return $clauses;
+		};
+
+		if ( array() !== $ids ) {
+			$options[ $marker ] = $ids;
+
+			add_filter( 'terms_clauses', $narrow, PHP_INT_MAX, 3 );
+		}
+
+		$terms = ( new WP_Term_Query() )->query( array_merge( $defaults, $options ) );
+
+		remove_filter( 'terms_clauses', $narrow, PHP_INT_MAX );
 
 		if ( ! $total instanceof WP_Error && $paged < ceil( (int) $total / self::$count ) ) {
 			$return['pagination']['more'] = true;
 		}
 
-		foreach ( (array) $query->get_terms() as $term ) {
+		foreach ( (array) $terms as $term ) {
 			/** @var WP_Term $term */
 			$return['results'][] = array(
 				'id'   => $term->term_id,
@@ -356,6 +415,325 @@ class TypeField extends Field {
 		}
 
 		return self::$prefixes['term'][ $tax ] . ' | ' . $term->name;
+
+	}
+
+
+	/**
+	 * Verifies the options against the signature printed with them, then
+	 * rebuilds the arguments the legacy request delivered.
+	 *
+	 * @return array<mixed>
+	 */
+	private static function verified_options( string $type ): array {
+
+		$options   = $_GET['options'] ?? null;
+		$signature = $_GET['signature'] ?? null;
+
+		if ( ! is_string( $options ) || ! is_string( $signature ) ) {
+			wp_die( -1, 403 );
+		}
+
+		$options = wp_unslash( $options );
+
+		if ( ! hash_equals( self::sign( static::get_action_name( $type ), $options ), wp_unslash( $signature ) ) ) {
+			wp_die( -1, 403 );
+		}
+
+		$args = self::legacy_value( json_decode( $options ) );
+
+		return is_array( $args ) ? wp_slash( $args ) : array();
+
+	}
+
+
+	/**
+	 * Converts decoded options the way the legacy request did: the browser
+	 * decoded the attribute, jQuery's `$.param()` serialized the parsed JSON,
+	 * and PHP parsed the query string.
+	 *
+	 * @param mixed $value
+	 * @return array<mixed>|string
+	 */
+	private static function legacy_value( $value ) {
+
+		if ( is_object( $value ) ) {
+			$result = array();
+
+			foreach ( self::js_key_order( get_object_vars( $value ) ) as $key => $item ) {
+				$item = self::legacy_value( $item );
+
+				if ( array() !== $item ) {
+					$result[ self::legacy_string( (string) $key ) ] = $item;
+				}
+			}
+
+			return $result;
+		}
+
+		if ( is_array( $value ) ) {
+			$result = array();
+
+			foreach ( $value as $index => $item ) {
+				$item = self::legacy_value( $item );
+
+				// `$.param()` gives nested items their index and appends scalars with `[]`.
+				if ( ! is_array( $item ) ) {
+					$result[] = $item;
+				} elseif ( array() !== $item ) {
+					$result[ $index ] = $item;
+				}
+			}
+
+			return $result;
+		}
+
+		if ( is_bool( $value ) ) {
+			return $value ? 'true' : 'false';
+		}
+
+		if ( is_int( $value ) || is_float( $value ) ) {
+			return self::js_number( (float) $value );
+		}
+
+		return self::legacy_string( (string) $value );
+
+	}
+
+
+	/**
+	 * JavaScript enumerates array-index keys first, in ascending order.
+	 *
+	 * @param array<mixed> $values
+	 * @return array<mixed>
+	 */
+	private static function js_key_order( array $values ): array {
+
+		$indexes = array();
+		$others  = array();
+
+		foreach ( $values as $key => $value ) {
+			if ( is_int( $key ) && 0 <= $key && $key < 4294967295 ) {
+				$indexes[ $key ] = $value;
+			} else {
+				$others[ $key ] = $value;
+			}
+		}
+
+		ksort( $indexes );
+
+		return $indexes + $others;
+
+	}
+
+
+	/**
+	 * Formats a number as JavaScript's `String()` does.
+	 */
+	private static function js_number( float $number ): string {
+
+		if ( 0.0 === $number ) {
+			return '0';
+		}
+
+		$scientific = sprintf( '%.16e', $number );
+
+		for ( $precision = 0; $precision < 16; $precision++ ) {
+			$shorter = sprintf( '%.' . $precision . 'e', $number );
+
+			if ( (float) $shorter === $number ) {
+				$scientific = $shorter;
+				break;
+			}
+		}
+
+		list( $mantissa, $exponent ) = explode( 'e', $scientific );
+
+		$sign   = $number < 0 ? '-' : '';
+		$digits = rtrim( str_replace( array( '-', '.' ), '', $mantissa ), '0' );
+		$length = strlen( $digits );
+		$point  = (int) $exponent + 1;
+
+		if ( $length <= $point && $point <= 21 ) {
+			return $sign . $digits . str_repeat( '0', $point - $length );
+		}
+
+		if ( 0 < $point && $point <= 21 ) {
+			return $sign . substr( $digits, 0, $point ) . '.' . substr( $digits, $point );
+		}
+
+		if ( -6 < $point && $point <= 0 ) {
+			return $sign . '0.' . str_repeat( '0', -$point ) . $digits;
+		}
+
+		$mantissa = 1 === $length ? $digits : $digits[0] . '.' . substr( $digits, 1 );
+
+		return $sign . $mantissa . 'e' . ( $point > 0 ? '+' : '-' ) . abs( $point - 1 );
+
+	}
+
+
+	/**
+	 * Decodes character references as the browser did after `esc_attr()`.
+	 */
+	private static function legacy_string( string $value ): string {
+
+		return html_entity_decode( wp_kses_normalize_entities( $value ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+	}
+
+
+	private static function request_search(): ?string {
+
+		if ( ! isset( $_GET['search'] ) ) {
+			return null;
+		}
+
+		return is_scalar( $_GET['search'] ) ? (string) $_GET['search'] : '';
+
+	}
+
+
+	/**
+	 * @return int[]
+	 */
+	private static function requested_ids(): array {
+
+		$ids = $_GET['ids__in'] ?? array();
+		$ids = array_map( 'intval', array_filter( is_array( $ids ) ? $ids : array( $ids ), 'is_scalar' ) );
+
+		return array_values( array_unique( array_filter( $ids, fn( int $id ): bool => 0 < $id ) ) );
+
+	}
+
+
+	/**
+	 * @return array{paged?: int}
+	 */
+	private static function requested_page(): array {
+
+		$paged = $_GET['_page']['paged'] ?? 0;
+		$paged = is_scalar( $paged ) ? (int) $paged : 0;
+
+		return 0 < $paged ? array( 'paged' => $paged ) : array();
+
+	}
+
+
+	/**
+	 * Adds the visibility clause, and the requested IDs, to the lookup's own
+	 * SQL. `posts_pre_query` runs even when the field sets `suppress_filters`.
+	 *
+	 * @param mixed $posts
+	 * @param int[] $ids
+	 * @return array{}|null
+	 */
+	private static function restrict_posts_request( $posts, WP_Query $query, array $ids ): ?array {
+
+		global $wpdb;
+
+		$anchor   = 'WHERE 1=1';
+		$request  = (string) $query->request;
+		$position = strpos( $request, $anchor );
+
+		// Another callback answered the query, or rewrote it beyond recognition.
+		if ( null !== $posts || false === $position ) {
+			$query->found_posts   = 0;
+			$query->max_num_pages = 0;
+
+			return array();
+		}
+
+		$where = $anchor . ' AND ' . self::post_visibility_sql();
+
+		if ( array() !== $ids ) {
+			$where .= " AND {$wpdb->posts}.ID IN (" . implode( ',', $ids ) . ')';
+		}
+
+		$query->request = substr_replace( $request, $where, $position, strlen( $anchor ) );
+
+		return null;
+
+	}
+
+
+	/**
+	 * Another user's private post needs its type's `read_private_posts`; any
+	 * other non-public status needs `edit_others_posts`. Attachments count by
+	 * the status `get_post_status()` resolves for them.
+	 */
+	private static function post_visibility_sql(): string {
+
+		global $wpdb;
+
+		$posts    = $wpdb->posts;
+		$status   = self::effective_status_sql();
+		$public   = get_post_stati( array( 'public' => true ) );
+		$known    = array();
+		$readable = array();
+		$editable = array();
+
+		foreach ( get_post_types( array(), 'objects' ) as $type ) {
+			$known[] = $type->name;
+
+			if ( current_user_can( $type->cap->read_private_posts ) ) {
+				$readable[] = $type->name;
+			}
+
+			if ( current_user_can( $type->cap->edit_others_posts ) ) {
+				$editable[] = $type->name;
+			}
+		}
+
+		$allowed = array( "{$posts}.post_author = " . get_current_user_id() );
+
+		if ( array() !== $public ) {
+			$allowed[] = "{$status} IN (" . self::sql_list( $public ) . ')';
+		}
+
+		if ( array() !== $readable ) {
+			$allowed[] = "({$posts}.post_type IN (" . self::sql_list( $readable ) . ") AND {$status} = 'private')";
+		}
+
+		if ( array() !== $editable ) {
+			$allowed[] = "({$posts}.post_type IN (" . self::sql_list( $editable ) . ") AND {$status} NOT IN (" . self::sql_list( array_merge( $public, array( 'private' ) ) ) . '))';
+		}
+
+		return "({$posts}.post_type IN (" . self::sql_list( $known ) . ') AND (' . implode( ' OR ', $allowed ) . '))';
+
+	}
+
+
+	/**
+	 * Mirrors `get_post_status()`: an inherit attachment takes its parent's
+	 * status, or the parent's status before trashing, and counts as published
+	 * without a parent.
+	 */
+	private static function effective_status_sql(): string {
+
+		global $wpdb;
+
+		$posts = $wpdb->posts;
+		$meta  = $wpdb->postmeta;
+
+		$trashed = "(SELECT tp_meta.meta_value FROM {$meta} AS tp_meta WHERE tp_meta.post_id = tp_parent.ID AND tp_meta.meta_key = '_wp_trash_meta_status' ORDER BY tp_meta.meta_id LIMIT 1)";
+		$parent  = "(SELECT CASE WHEN tp_parent.post_status = 'trash' THEN COALESCE(NULLIF(NULLIF({$trashed}, ''), '0'), 'publish') ELSE tp_parent.post_status END FROM {$posts} AS tp_parent WHERE tp_parent.ID = {$posts}.post_parent AND tp_parent.ID <> {$posts}.ID)";
+
+		return "(CASE WHEN {$posts}.post_type = 'attachment' AND {$posts}.post_status = 'inherit' THEN COALESCE({$parent}, 'publish')"
+			. " WHEN {$posts}.post_type = 'attachment' AND {$posts}.post_status NOT IN ('private', 'trash', 'auto-draft') THEN 'publish'"
+			. " ELSE {$posts}.post_status END)";
+
+	}
+
+
+	/**
+	 * @param string[] $values
+	 */
+	private static function sql_list( array $values ): string {
+
+		global $wpdb;
+
+		return (string) $wpdb->prepare( implode( ', ', array_fill( 0, count( $values ), '%s' ) ), $values );
 
 	}
 
