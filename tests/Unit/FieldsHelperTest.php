@@ -531,6 +531,48 @@ class FieldsHelperTest extends AbstractTestCase {
 		FormHelperTest::render_no_issues( $field );
 	}
 
+	public function for_group_sub_field_default(): array {
+		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
+		return array(
+			'string zero' => array( array( 'default' => '0' ), '0' ),
+			'integer zero' => array( array( 'default' => 0 ), '0' ),
+			'non-empty' => array( array( 'default' => 'X' ), 'X' ),
+			'unset' => array( array(), 'GROUP' ),
+		);
+		// phpcs:enable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
+	}
+
+	/**
+	 * @dataProvider for_group_sub_field_default
+	 * @param array<string, mixed> $sub_config
+	 */
+	public function test_group_sub_field_default( array $sub_config, string $expected ): void {
+		$field = FormHelper::make_field(
+			'test',
+			array(
+				'type'    => 'group',
+				'default' => array( 'num' => 'GROUP' ),
+				'fields'  => array(
+					'num' => array_merge( array( 'type' => 'text' ), $sub_config ),
+				),
+			)
+		);
+
+		$this->assertSame(
+			array(
+				'type'       => 'object',
+				'default'    => array( 'num' => 'GROUP' ),
+				'properties' => array(
+					'num' => array(
+						'type'    => 'string',
+						'default' => $expected,
+					),
+				),
+			),
+			FieldsHelper::get_schema( $field )
+		);
+	}
+
 	public function for_link_with_defaults( bool $repeatable ): array {
 		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
 		return array(

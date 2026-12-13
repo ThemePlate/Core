@@ -268,4 +268,28 @@ class MainHelperTest extends AbstractTestCase {
 
 		$this->assertSame( array( 'post_type' => 'page' ), $result['array'] );
 	}
+
+	public function for_is_empty_value(): array {
+		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
+		return array(
+			'null' => array( null, true ),
+			'empty string' => array( '', true ),
+			'empty array' => array( array(), true ),
+			'string zero' => array( '0', false ),
+			'integer zero' => array( 0, false ),
+			'float zero' => array( 0.0, false ),
+			'false' => array( false, false ),
+			'space' => array( ' ', false ),
+			'array of empty string' => array( array( '' ), false ),
+		);
+		// phpcs:enable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
+	}
+
+	/**
+	 * @dataProvider for_is_empty_value
+	 * @param mixed $value
+	 */
+	public function test_is_empty_value( $value, bool $expected ): void {
+		$this->assertSame( $expected, MainHelper::is_empty_value( $value ) );
+	}
 }
