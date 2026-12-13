@@ -7,9 +7,8 @@
 namespace Tests\Unit;
 
 use ThemePlate\Core\Helper\BoxHelper;
-use PHPUnit\Framework\TestCase;
 
-class BoxHelperTest extends TestCase {
+class BoxHelperTest extends AbstractTestCase {
 	public function for_prepare_save(): array {
 		$empty_like_values = array(
 			'',

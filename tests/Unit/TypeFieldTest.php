@@ -6,10 +6,9 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use ThemePlate\Core\Field\TypeField;
 
-class TypeFieldTest extends TestCase {
+class TypeFieldTest extends AbstractTestCase {
 	public function test_render_keeps_type_restriction_without_options_config(): void {
 		$field = new TypeField( 'test', array( 'type' => 'post' ) );
 

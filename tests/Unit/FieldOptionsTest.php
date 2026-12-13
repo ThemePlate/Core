@@ -6,14 +6,13 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use ThemePlate\Core\Field;
 use ThemePlate\Core\Field\CheckboxField;
 use ThemePlate\Core\Field\HtmlField;
 use ThemePlate\Core\Field\RadioField;
 use ThemePlate\Core\Field\SelectField;
 
-class FieldOptionsTest extends TestCase {
+class FieldOptionsTest extends AbstractTestCase {
 	/**
 	 * @param mixed $value
 	 */

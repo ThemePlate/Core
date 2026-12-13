@@ -6,10 +6,9 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use ThemePlate\Core\Helper\MainHelper;
 
-class MainHelperTest extends TestCase {
+class MainHelperTest extends AbstractTestCase {
 	public function for_fool_proof(): array {
 		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
 		return array(

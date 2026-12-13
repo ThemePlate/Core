@@ -6,17 +6,18 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use ThemePlate\Core\Config;
 use ThemePlate\Core\Field;
 use ThemePlate\Core\Fields;
 use ThemePlate\Core\Handler;
 use ThemePlate\Core\Repository;
 
-class ConfigRepositoryTest extends TestCase {
+class ConfigRepositoryTest extends AbstractTestCase {
 	private Repository $repository;
 
 	protected function setUp(): void {
+		parent::setUp();
+
 		$handler = new class() extends Handler {
 			public function get_value( Field $field, string $data_prefix, string $current_id ) {
 				if ( '123' === $current_id ) {
