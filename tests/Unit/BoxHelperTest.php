@@ -52,9 +52,10 @@ class BoxHelperTest extends AbstractTestCase {
 				),
 				array(
 					'test1' => 'test',
-					'test2' => array(),
+					'test2' => array( false, 0 ),
 					'test3' => array(
 						'test4' => 'test0',
+						'test5' => array( false, 0 ),
 					),
 				),
 			),
@@ -74,11 +75,13 @@ class BoxHelperTest extends AbstractTestCase {
 				),
 				array(
 					'test1' => 'test',
-					'test2' => array(),
+					'test2' => array( false, 0 ),
 					'test3' => array(
 						'test4' => 'test0',
+						'test5' => array( false, 0 ),
 						'test6' => array(
 							'test7' => 'test8',
+							'test9' => array( false, 0 ),
 						),
 					),
 				),
@@ -91,6 +94,132 @@ class BoxHelperTest extends AbstractTestCase {
 	 * @dataProvider for_prepare_save
 	 */
 	public function test_prepare_save( array $data, array $expected ): void {
+		$this->assertSame( $expected, BoxHelper::prepare_save( $data ) );
+	}
+
+	public function for_prepare_save_zero_and_false(): array {
+		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
+		return array(
+			'in a group' => array(
+				array(
+					'group' => array(
+						'string' => '0',
+						'int' => 0,
+						'float' => 0.0,
+						'bool' => false,
+						'blank' => '',
+						'null' => null,
+						'list' => array(),
+						'text' => 'a',
+					),
+				),
+				array(
+					'group' => array(
+						'string' => '0',
+						'int' => 0,
+						'float' => 0.0,
+						'bool' => false,
+						'text' => 'a',
+					),
+				),
+			),
+			'in a repeatable row' => array(
+				array(
+					'repeatable' => array(
+						'a',
+						'0',
+						'',
+						0,
+						0.0,
+						false,
+						null,
+						'i-x' => '',
+					),
+				),
+				array( 'repeatable' => array( 'a', '0', 0, 0.0, false ) ),
+			),
+			'in a repeatable group row' => array(
+				array(
+					'repeatable' => array(
+						array(
+							'n' => '0',
+							't' => '',
+						),
+						array(
+							'n' => '',
+							't' => '',
+						),
+						'i-x' => array(
+							'n' => '',
+							't' => '',
+						),
+					),
+				),
+				array(
+					'repeatable' => array(
+						array( 'n' => '0' ),
+					),
+				),
+			),
+			'in a repeatable group row of every type' => array(
+				array(
+					'repeatable' => array(
+						array( 'n' => 0 ),
+						array( 'n' => 0.0 ),
+						array( 'n' => false ),
+						array( 'n' => null ),
+					),
+				),
+				array(
+					'repeatable' => array(
+						array( 'n' => 0 ),
+						array( 'n' => 0.0 ),
+						array( 'n' => false ),
+					),
+				),
+			),
+			'in a top-level multiple-value array' => array(
+				array( 'multiple' => array( '0', '5' ) ),
+				array( 'multiple' => array( '0', '5' ) ),
+			),
+			'with a nested template entry' => array(
+				array(
+					'group' => array(
+						'rows' => array(
+							array( 'n' => '0' ),
+							'i-x' => array( 'n' => '0' ),
+						),
+						'i-x' => '0',
+					),
+				),
+				array(
+					'group' => array(
+						'rows' => array(
+							array( 'n' => '0' ),
+						),
+					),
+				),
+			),
+			'with top-level entries left empty' => array(
+				array(
+					'blank' => '',
+					'zero' => '0',
+					'emptied' => array( '', null, array( '' ) ),
+				),
+				array(
+					'blank' => '',
+					'zero' => '0',
+					'emptied' => array(),
+				),
+			),
+		);
+		// phpcs:enable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
+	}
+
+	/**
+	 * @dataProvider for_prepare_save_zero_and_false
+	 */
+	public function test_prepare_save_keeps_zero_and_false( array $data, array $expected ): void {
 		$this->assertSame( $expected, BoxHelper::prepare_save( $data ) );
 	}
 
