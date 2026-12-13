@@ -155,6 +155,21 @@ class SelectFieldTest extends AbstractTestCase {
 				array( 'non-matching' => 'zzz' )
 			),
 			$this->expand(
+				'negative zero',
+				array(
+					5    => 'Five',
+					'-0' => 'Zero',
+				),
+				array(
+					'plain' => '<option value="" disabled hidden selected>&mdash; Select &mdash;</option><option value="5">Five</option><option value="-0" selected="selected">Zero</option>',
+					'plain none' => '<option value="" disabled hidden selected>&mdash; Select &mdash;</option><option value="5">Five</option><option value="-0" selected="selected">Zero</option>',
+					'plain multiple' => '<option value="5">Five</option><option value="-0" selected="selected">Zero</option>',
+					'select2' => '<option></option><option value="5">Five</option><option value="-0" selected="selected">Zero</option>',
+					'select2 multiple' => '<option></option><option value="5">Five</option><option value="-0" selected="selected">Zero</option>',
+				),
+				array( 'float negative zero' => -0.0 )
+			),
+			$this->expand(
 				'zero in a list',
 				self::FIVE_THEN_ZERO,
 				array(

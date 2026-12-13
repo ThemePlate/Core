@@ -84,7 +84,7 @@ class SelectField extends Field {
 
 
 	/**
-	 * A stored zero counts as chosen only when it matches a rendered option;
+	 * A stored '0', 0 or 0.0 counts as chosen only when it matches a rendered option;
 	 * sequential options render from 1, so a zero there means nothing chosen.
 	 *
 	 * @param mixed $value
@@ -92,15 +92,11 @@ class SelectField extends Field {
 	 */
 	private function is_chosen( $value, array $config_options, bool $is_sequential ): bool {
 
-		if ( ! in_array( $value, array( '0', 0, 0.0 ), true ) ) {
+		if ( ! is_scalar( $value ) || '0' !== (string) $value ) {
 			return (bool) $value;
 		}
 
-		if ( $is_sequential ) {
-			return false;
-		}
-
-		return in_array( (string) $value, MainHelper::values_to_string( array_keys( $config_options ) ), true );
+		return ! $is_sequential && array_key_exists( 0, $config_options );
 
 	}
 
