@@ -125,9 +125,9 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	/**
 	 * Renders a lookup field and reads its options element as a browser would.
 	 *
-	 * @return array{action: string, options: string, signature: string}
+	 * @return array{action: string, options: string, signature: string, value: string}
 	 */
-	private function render( string $type, array $options ): array {
+	private function render( string $type, array $options, array $value = array() ): array {
 		$field = new TypeField(
 			'test',
 			array(
@@ -139,7 +139,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		$field->set_id( 'test' );
 		$field->set_name( 'test' );
 		ob_start();
-		$field->render( array() );
+		$field->render( $value );
 
 		$tags = new WP_HTML_Tag_Processor( (string) ob_get_clean() );
 
@@ -149,6 +149,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 			'action'    => (string) $tags->get_attribute( 'data-action' ),
 			'options'   => (string) $tags->get_attribute( 'data-options' ),
 			'signature' => (string) $tags->get_attribute( 'data-signature' ),
+			'value'     => (string) $tags->get_attribute( 'data-value' ),
 		);
 	}
 
@@ -654,7 +655,30 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 				)
 			)
 		);
-		$this->assertSame( $this->sorted( array( $a, $b, $c ) ), $find( array(), array( 'ids__in' => array( 'none', '-3', 0, array( $draft ) ) ) ) );
+	}
+
+	/**
+	 * @dataProvider for_each_lookup
+	 */
+	public function test_requested_ids_that_sanitize_to_nothing_match_nothing( string $type, array $options ): void {
+		$this->post( self::$other, 'publish' );
+		$this->terms( 'category', 1 );
+		wp_set_current_user( self::$author );
+
+		$field = $this->render( $type, $options, array( 'first', 'second' ) );
+		$saved = json_decode( $field['value'], true );
+		$none  = array(
+			'results'    => array(),
+			'pagination' => array(
+				'more' => false,
+			),
+		);
+
+		$this->assertSame( array( 'first', 'second' ), $saved, 'the saved-value load sends the parsed data-value' );
+		$this->assertSame( $none, $this->lookup( $type, $this->request( $field, array( 'ids__in' => $saved ) ) ) );
+		$this->assertSame( $none, $this->lookup( $type, $this->request( $field, array( 'ids__in' => array( '0', '-3', array( 5 ) ) ) ) ) );
+		$this->assertSame( $none, $this->lookup( $type, $this->request( $field, array( 'ids__in' => '' ) ) ) );
+		$this->assertNotEmpty( $this->ids( $this->lookup( $type, $this->request( $field ) ) ), 'without ids__in the lookup lists as usual' );
 	}
 
 	public function test_requested_user_ids_only_narrow_the_configured_query(): void {

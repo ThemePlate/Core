@@ -186,7 +186,7 @@ class TypeField extends Field {
 		$defaults  = array(
 			'post_status'    => 'publish',
 			's'              => self::request_search() ?? '',
-			'posts_per_page' => array() === $ids ? self::$count : -1,
+			'posts_per_page' => null === $ids ? self::$count : -1,
 		);
 		$post_type = $options['post_type'] ?? array();
 		$is_multi  = is_array( $post_type ) && 1 < count( $post_type );
@@ -269,7 +269,7 @@ class TypeField extends Field {
 		);
 		$defaults = array(
 			'search' => null !== $search ? '*' . $search . '*' : '',
-			'number' => array() === $ids ? self::$count : -1,
+			'number' => null === $ids ? self::$count : -1,
 		);
 		$roles    = $options['role'] ?? array();
 		$is_multi = empty( $roles ) ? true : is_array( $roles ) && 1 < count( $roles );
@@ -278,11 +278,11 @@ class TypeField extends Field {
 			global $wpdb;
 
 			if ( $current === $query ) {
-				$current->query_where .= " AND {$wpdb->users}.ID IN (" . implode( ',', $ids ) . ')';
+				$current->query_where .= " AND {$wpdb->users}.ID IN (" . implode( ',', (array) $ids ) . ')';
 			}
 		};
 
-		if ( array() !== $ids ) {
+		if ( null !== $ids ) {
 			add_action( 'pre_user_query', $narrow, PHP_INT_MAX );
 		}
 
@@ -352,7 +352,7 @@ class TypeField extends Field {
 		);
 		$defaults = array(
 			'search' => self::request_search() ?? '',
-			'number' => array() === $ids ? self::$count : 0,
+			'number' => null === $ids ? self::$count : 0,
 			'offset' => ( $paged > 0 ) ? self::$count * ( $paged - 1 ) : 0,
 		);
 		$total    = wp_count_terms( $options );
@@ -361,13 +361,13 @@ class TypeField extends Field {
 		$marker   = self::ACTION_PREFIX . 'ids__in';
 		$narrow   = static function ( array $clauses, $taxonomies, array $args ) use ( $marker, $ids ): array {
 			if ( ( $args[ $marker ] ?? null ) === $ids ) {
-				$clauses['where'] .= ( '' === $clauses['where'] ? '' : ' AND ' ) . 't.term_id IN (' . implode( ',', $ids ) . ')';
+				$clauses['where'] .= ( '' === $clauses['where'] ? '' : ' AND ' ) . 't.term_id IN (' . implode( ',', (array) $ids ) . ')';
 			}
 
 			return $clauses;
 		};
 
-		if ( array() !== $ids ) {
+		if ( null !== $ids ) {
 			$options[ $marker ] = $ids;
 
 			add_filter( 'terms_clauses', $narrow, PHP_INT_MAX, 3 );
@@ -595,14 +595,35 @@ class TypeField extends Field {
 
 
 	/**
-	 * @return int[]
+	 * Ends the lookup with no results when `ids__in` is sent but holds no
+	 * valid ID, so a saved-value load never falls back to a plain listing.
+	 *
+	 * @return non-empty-array<int>|null Null when the request sends no `ids__in`.
 	 */
-	private static function requested_ids(): array {
+	private static function requested_ids(): ?array {
 
-		$ids = $_GET['ids__in'] ?? array();
+		if ( ! isset( $_GET['ids__in'] ) ) {
+			return null;
+		}
+
+		$ids = $_GET['ids__in'];
 		$ids = array_map( 'intval', array_filter( is_array( $ids ) ? $ids : array( $ids ), 'is_scalar' ) );
+		$ids = array_values( array_unique( array_filter( $ids, fn( int $id ): bool => 0 < $id ) ) );
 
-		return array_values( array_unique( array_filter( $ids, fn( int $id ): bool => 0 < $id ) ) );
+		if ( array() === $ids ) {
+			echo wp_json_encode(
+				array(
+					'results'    => array(),
+					'pagination' => array(
+						'more' => false,
+					),
+				)
+			);
+
+			wp_die();
+		}
+
+		return $ids;
 
 	}
 
@@ -624,11 +645,11 @@ class TypeField extends Field {
 	 * Adds the visibility clause, and the requested IDs, to the lookup's own
 	 * SQL. `posts_pre_query` runs even when the field sets `suppress_filters`.
 	 *
-	 * @param mixed $posts
-	 * @param int[] $ids
+	 * @param mixed      $posts
+	 * @param int[]|null $ids
 	 * @return array{}|null
 	 */
-	private static function restrict_posts_request( $posts, WP_Query $query, array $ids ): ?array {
+	private static function restrict_posts_request( $posts, WP_Query $query, ?array $ids ): ?array {
 
 		global $wpdb;
 
@@ -646,7 +667,7 @@ class TypeField extends Field {
 
 		$where = $anchor . ' AND ' . self::post_visibility_sql();
 
-		if ( array() !== $ids ) {
+		if ( null !== $ids ) {
 			$where .= " AND {$wpdb->posts}.ID IN (" . implode( ',', $ids ) . ')';
 		}
 
