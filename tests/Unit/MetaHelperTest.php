@@ -6,13 +6,12 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use ThemePlate\Core\Helper\MetaHelper;
 
 /**
  * @phpstan-import-type FConfig from \ThemePlate\Core\Field
  */
-class MetaHelperTest extends TestCase {
+class MetaHelperTest extends AbstractTestCase {
 	public function for_should_display(): array {
 		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
 		return array(

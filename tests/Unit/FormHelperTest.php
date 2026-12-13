@@ -6,11 +6,10 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use ThemePlate\Core\Field;
 use ThemePlate\Core\Helper\FormHelper;
 
-class FormHelperTest extends TestCase {
+class FormHelperTest extends AbstractTestCase {
 	public static function render_no_issues( Field $field ): void {
 		ob_start();
 		$field->render( $field->clone_value() );

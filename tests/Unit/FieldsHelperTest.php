@@ -6,12 +6,11 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use ThemePlate\Core\Fields;
 use ThemePlate\Core\Helper\FieldsHelper;
 use ThemePlate\Core\Helper\FormHelper;
 
-class FieldsHelperTest extends TestCase {
+class FieldsHelperTest extends AbstractTestCase {
 	public function for_building_schema(): array {
 		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
 		return array(

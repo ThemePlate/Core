@@ -6,7 +6,6 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use ThemePlate\Core\Field;
 use ThemePlate\Core\Field\FileField;
 use ThemePlate\Core\Field\InputField;
@@ -15,7 +14,7 @@ use ThemePlate\Core\Field\LinkField;
 use ThemePlate\Core\Helper\FormHelper;
 use ThemePlate\Core\Fields;
 
-class FieldTest extends TestCase {
+class FieldTest extends AbstractTestCase {
 	public function for_default_can_be_an_array(): array {
 		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
 		return array(
