@@ -127,6 +127,11 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	 */
 	private int $split_id_queries = 0;
 
+	/**
+	 * Lookup meta queries whose join another plugin changed.
+	 */
+	private int $meta_join_calls = 0;
+
 	public static function wpSetUpBeforeClass( \WP_UnitTest_Factory $factory ): void {
 		self::$author = $factory->user->create( array( 'role' => 'author' ) );
 		self::$other  = $factory->user->create( array( 'role' => 'author' ) );
@@ -955,7 +960,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	 *
 	 * @return array{others: array<string, int>, published: int[]}
 	 */
-	private function published_pair(): array {
+	private function two_published_posts(): array {
 		$others = array();
 
 		foreach ( array( 'publish', 'private', 'draft', 'pending' ) as $status ) {
@@ -969,26 +974,43 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	}
 
 	/**
-	 * Acts as another plugin that adds its own join to lookups' meta queries.
+	 * Acts as another plugin that changes the join of lookups' meta queries,
+	 * and counts its calls in `$meta_join_calls`.
 	 *
-	 * @param callable(int): string $join Gets the call count, starting at 1.
+	 * @param callable(int, string): string $join Gets the call count, from 1, and the join; returns the new join.
 	 */
-	private function meta_join_by_another_plugin( callable $join, int $priority = 10 ): void {
-		$calls = 0;
-
+	private function meta_join_by_another_plugin( callable $join ): void {
 		add_filter(
 			'get_meta_sql',
-			function ( $sql ) use ( $join, &$calls ) {
-				if ( ! $this->in_lookup || ! is_array( $sql ) ) {
+			function ( $sql, $queries, $type, $table, $column, $context ) use ( $join ) {
+				if ( ! $this->in_lookup || ! $context instanceof WP_Query || ! is_array( $sql ) ) {
 					return $sql;
 				}
 
-				++$calls;
-				$sql['join'] .= $join( $calls );
+				$sql['join'] = $join( ++$this->meta_join_calls, $sql['join'] );
 
 				return $sql;
 			},
-			$priority
+			10,
+			6
+		);
+	}
+
+	/**
+	 * An `ANY_STATUS` field whose meta query asks for posts without the key.
+	 */
+	private static function meta_query_options( array $config, string $key = 'tp_missing' ): array {
+		return array_merge(
+			self::ANY_STATUS,
+			array(
+				'meta_query' => array(
+					array(
+						'key'     => $key,
+						'compare' => 'NOT EXISTS',
+					),
+				),
+			),
+			$config
 		);
 	}
 
@@ -1016,24 +1038,12 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	 * @dataProvider for_meta_queries_holding_where
 	 */
 	public function test_post_lookup_keeps_its_visibility_rules_when_its_meta_query_holds_where( string $source, array $config, string $split ): void {
-		$posts   = $this->published_pair();
-		$key     = 'key' === $source ? 'WHERE 1=1' : 'tp_missing';
-		$options = array_merge(
-			self::ANY_STATUS,
-			array(
-				'meta_query' => array(
-					array(
-						'key'     => $key,
-						'compare' => 'NOT EXISTS',
-					),
-				),
-			),
-			$config
-		);
+		$posts   = $this->two_published_posts();
+		$options = self::meta_query_options( $config, 'key' === $source ? 'WHERE 1=1' : 'tp_missing' );
 		$splits  = '' === $split ? 0 : 1;
 
 		if ( 'join' === $source ) {
-			$this->meta_join_by_another_plugin( fn(): string => self::derived_meta_join() );
+			$this->meta_join_by_another_plugin( fn( int $call, string $join ): string => $join . self::derived_meta_join() );
 		}
 
 		if ( '' !== $split ) {
@@ -1066,57 +1076,20 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	 * @param bool[]                        $listed Whether each of three lookups lists its posts.
 	 */
 	public function test_post_lookup_keeps_its_visibility_rules_when_another_plugins_meta_join_changes( callable $join, array $listed ): void {
-		$posts   = $this->published_pair();
-		$options = array_merge(
-			self::ANY_STATUS,
-			array(
-				'suppress_filters' => true,
-				'meta_query'       => array(
-					array(
-						'key'     => 'tp_missing',
-						'compare' => 'NOT EXISTS',
-					),
-				),
-			)
-		);
-		$calls   = 0;
+		$posts   = $this->two_published_posts();
+		$options = self::meta_query_options( array( 'suppress_filters' => true ) );
 
-		add_filter(
-			'get_meta_sql',
-			function ( $sql, $queries, $type, $table, $column, $context ) use ( $join, &$calls ) {
-				if ( ! $this->in_lookup || ! $context instanceof WP_Query || ! is_array( $sql ) ) {
-					return $sql;
-				}
-
-				++$calls;
-				$sql['join'] = $join( $calls, $sql['join'] );
-
-				return $sql;
-			},
-			10,
-			6
-		);
+		$this->meta_join_by_another_plugin( $join );
 
 		foreach ( $listed as $index => $lists ) {
 			$this->assertSame( $lists ? $posts['published'] : array(), $this->ids( $this->find_cleanly( $options, self::$author ) ), 'lookup ' . ( $index + 1 ) );
-			$this->assertSame( $index + 1, $calls, 'meta query calls after lookup ' . ( $index + 1 ) );
+			$this->assertSame( $index + 1, $this->meta_join_calls, 'meta query calls after lookup ' . ( $index + 1 ) );
 		}
 	}
 
 	public function test_post_lookup_returns_nothing_when_another_plugin_adds_a_meta_join_after_the_lookup_records_it(): void {
-		$posts   = $this->published_pair();
-		$options = array_merge(
-			self::ANY_STATUS,
-			array(
-				'suppress_filters' => true,
-				'meta_query'       => array(
-					array(
-						'key'     => 'tp_missing',
-						'compare' => 'NOT EXISTS',
-					),
-				),
-			)
-		);
+		$posts   = $this->two_published_posts();
+		$options = self::meta_query_options( array( 'suppress_filters' => true ) );
 		$late    = function ( $sql ) {
 			if ( $this->in_lookup && is_array( $sql ) ) {
 				$sql['join'] .= self::derived_meta_join();
@@ -1193,7 +1166,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 			10,
 			2
 		);
-		$this->meta_join_by_another_plugin( fn(): string => self::derived_meta_join() );
+		$this->meta_join_by_another_plugin( fn( int $call, string $join ): string => $join . self::derived_meta_join() );
 
 		$this->assertSame( array( $shown ), $this->ids( $this->find_cleanly( $options, self::$author ) ) );
 		$this->assertSame( $this->sorted( array( $shown, $hidden ) ), $this->ids( $this->find_cleanly( $options, self::$editor ) ) );
