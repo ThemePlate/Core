@@ -108,6 +108,11 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	private static int $other;
 	private static int $editor;
 
+	/**
+	 * Split ID queries that reached the end of `posts_request_ids`.
+	 */
+	private int $split_id_queries = 0;
+
 	public static function wpSetUpBeforeClass( \WP_UnitTest_Factory $factory ): void {
 		self::$author = $factory->user->create( array( 'role' => 'author' ) );
 		self::$other  = $factory->user->create( array( 'role' => 'author' ) );
@@ -278,6 +283,46 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		sort( $ids );
 
 		return $ids;
+	}
+
+	/**
+	 * Acts as another plugin that makes WordPress split post queries into an
+	 * ID query and a fetch by ID. "requested" asks for the split before the
+	 * lookup's own callbacks run; "late" asks for it after them; "replaced"
+	 * asks before them and replaces the split ID query after them. Every split
+	 * ID query a lookup runs is counted.
+	 */
+	private function split_by_another_plugin( string $when ): void {
+		if ( 'late' !== $when ) {
+			add_filter( 'split_the_query', '__return_true' );
+		}
+
+		$id_query = function ( string $request ) use ( $when ): string {
+			global $wpdb;
+
+			// Creating posts runs queries too; only those during a lookup request count.
+			if ( array() === $_GET ) {
+				return $request;
+			}
+
+			++$this->split_id_queries;
+
+			return 'replaced' === $when ? "SELECT {$wpdb->posts}.ID FROM {$wpdb->posts} WHERE {$wpdb->posts}.post_type = 'post'" : $request;
+		};
+
+		// Callbacks added again while each query runs come after the lookup's own.
+		add_action(
+			'pre_get_posts',
+			function () use ( $when, $id_query ): void {
+				if ( 'late' === $when ) {
+					remove_filter( 'split_the_query', '__return_true', PHP_INT_MAX );
+					add_filter( 'split_the_query', '__return_true', PHP_INT_MAX );
+				}
+
+				remove_filter( 'posts_request_ids', $id_query, PHP_INT_MAX );
+				add_filter( 'posts_request_ids', $id_query, PHP_INT_MAX );
+			}
+		);
 	}
 
 	/**
@@ -541,6 +586,80 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		add_filter( 'posts_pre_query', fn() => array( get_post( $draft ) ) );
 
 		$this->assertSame( array(), $this->ids( $this->find( 'post', array( 'post' ), self::$author ) ) );
+	}
+
+	public function for_split_by_another_plugin(): array {
+		return array(
+			'split requested, default filters'            => array( 'requested', array() ),
+			'split requested, suppress_filters'           => array( 'requested', array( 'suppress_filters' => true ) ),
+			'late split, default filters'                 => array( 'late', array() ),
+			'late split, suppress_filters'                => array( 'late', array( 'suppress_filters' => true ) ),
+			'late ID query replacement, default filters'  => array( 'replaced', array() ),
+			'late ID query replacement, suppress_filters' => array( 'replaced', array( 'suppress_filters' => true ) ),
+		);
+	}
+
+	/**
+	 * Each lookup starts with an empty cache, since a cached result of the
+	 * same lookup would skip the query.
+	 *
+	 * @dataProvider for_split_by_another_plugin
+	 */
+	public function test_post_lookup_keeps_its_visibility_rules_when_another_plugin_splits_the_query( string $when, array $config ): void {
+		$others  = $this->posts_in_every_status( self::$other );
+		$own     = $this->posts_in_every_status( self::$author );
+		$options = array_merge(
+			array(
+				'post_type'      => array( 'post' ),
+				'post_status'    => 'any',
+				'posts_per_page' => 50,
+			),
+			$config
+		);
+		$visible = array_values( array_intersect_key( $own, array_flip( array( 'publish', 'private', 'draft', 'pending', 'future' ) ) ) );
+		$saved   = array( $others['publish'], $others['private'], $others['draft'], $own['draft'] );
+		$splits  = 'late' === $when ? 1 : 0;
+
+		$this->split_by_another_plugin( $when );
+
+		wp_cache_flush();
+		$this->assertSame( $this->sorted( array_merge( array( $others['publish'] ), $visible ) ), $this->ids( $this->find( 'post', $options, self::$author ) ) );
+		$this->assertSame( $splits, $this->split_id_queries, 'split ID queries of the lookup' );
+
+		$this->split_id_queries = 0;
+
+		wp_cache_flush();
+		$this->assertSame( $this->sorted( array( $others['publish'], $own['draft'] ) ), $this->ids( $this->find( 'post', $options, self::$author, array( 'ids__in' => $saved ) ) ) );
+		$this->assertSame( $splits, $this->split_id_queries, 'split ID queries of the saved-value load' );
+	}
+
+	public function for_split_pages(): array {
+		return array(
+			'split requested' => array( 'requested', 0 ),
+			'late split'      => array( 'late', 2 ),
+		);
+	}
+
+	/**
+	 * Pages match those of the unsplit lookup; one split ID query runs per
+	 * page in the late case.
+	 *
+	 * @dataProvider for_split_pages
+	 */
+	public function test_pages_hold_only_visible_posts_when_another_plugin_splits_the_query( string $when, int $splits ): void {
+		$this->split_by_another_plugin( $when );
+		$this->test_pages_hold_only_visible_posts_when_hidden_ones_sort_first();
+		$this->assertSame( $splits, $this->split_id_queries );
+	}
+
+	public function test_post_lookup_returns_nothing_when_another_callback_rewrites_its_split_id_query(): void {
+		$this->post( self::$other, 'draft' );
+		$this->post( self::$other, 'publish' );
+		$this->split_by_another_plugin( 'late' );
+		add_filter( 'posts_request_ids', fn( string $request ): string => str_replace( 'WHERE 1=1', 'WHERE 2=2', $request ) );
+
+		$this->assertSame( array(), $this->ids( $this->find( 'post', array( 'post' ), self::$author ) ) );
+		$this->assertSame( 1, $this->split_id_queries );
 	}
 
 	public function test_signed_options_survive_the_attribute_round_trip(): void {
