@@ -104,6 +104,15 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		),
 	);
 
+	/**
+	 * A field that lists posts in every status.
+	 */
+	private const ANY_STATUS = array(
+		'post_type'      => array( 'post' ),
+		'post_status'    => 'any',
+		'posts_per_page' => 50,
+	);
+
 	private static int $author;
 	private static int $other;
 	private static int $editor;
@@ -128,6 +137,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		$_GET = array();
 		unset( $_REQUEST['_ajax_nonce'] );
 		_unregister_post_type( 'tp_book' );
+		_unregister_taxonomy( 'tp_group' );
 
 		parent::tear_down();
 	}
@@ -271,6 +281,26 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * Another user's and the Author's posts in every status, and the IDs an
+	 * `ANY_STATUS` lookup shows the Author and an Editor.
+	 *
+	 * @return array{others: array<string, int>, own: array<string, int>, author: int[], editor: int[]}
+	 */
+	private function visibility_fixture(): array {
+		$others  = $this->posts_in_every_status( self::$other );
+		$own     = $this->posts_in_every_status( self::$author );
+		$visible = array_flip( array( 'publish', 'private', 'draft', 'pending', 'future' ) );
+		$own_ids = array_values( array_intersect_key( $own, $visible ) );
+
+		return array(
+			'others' => $others,
+			'own'    => $own,
+			'author' => $this->sorted( array_merge( array( $others['publish'] ), $own_ids ) ),
+			'editor' => $this->sorted( array_merge( array_values( array_intersect_key( $others, $visible ) ), $own_ids ) ),
+		);
+	}
+
+	/**
 	 * Lookups still pass `hide_empty => false` as the truthy string "false",
 	 * so each term gets a post.
 	 *
@@ -332,6 +362,39 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 				add_filter( 'posts_request_ids', $id_query, PHP_INT_MAX );
 			}
 		);
+	}
+
+	/**
+	 * Acts as another plugin that joins its own table to lookup queries.
+	 */
+	private function join_by_another_plugin( string $join ): void {
+		add_filter( 'posts_join', fn( string $sql ): string => $this->in_lookup ? $sql . ' ' . $join : $sql );
+	}
+
+	/**
+	 * A join whose derived table has its own `WHERE 1=1`.
+	 */
+	private static function derived_table_join(): string {
+		global $wpdb;
+
+		return "LEFT JOIN (SELECT ID AS tp_extra_id FROM {$wpdb->posts} WHERE 1=1) AS tp_extra ON tp_extra.tp_extra_id = {$wpdb->posts}.ID";
+	}
+
+	/**
+	 * Looks up posts and fails on any database error the lookup caused.
+	 *
+	 * @return array|string
+	 */
+	private function find_cleanly( array $options, int $user, array $extra = array() ) {
+		$GLOBALS['EZSQL_ERROR'] = array();
+
+		wp_cache_flush();
+
+		$found = $this->find( 'post', $options, $user, $extra );
+
+		$this->assertSame( array(), $GLOBALS['EZSQL_ERROR'], 'database errors' );
+
+		return $found;
 	}
 
 	/**
@@ -669,6 +732,549 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 
 		$this->assertSame( array(), $this->ids( $this->find( 'post', array( 'post' ), self::$author ) ) );
 		$this->assertSame( 1, $this->split_id_queries );
+	}
+
+	public function test_post_lookup_keeps_its_visibility_rules_when_another_plugin_joins_a_table_with_its_own_where(): void {
+		$posts = $this->visibility_fixture();
+		$saved = array( $posts['others']['publish'], $posts['others']['private'], $posts['others']['draft'], $posts['own']['draft'] );
+
+		$this->join_by_another_plugin( self::derived_table_join() );
+
+		$this->assertSame( $posts['author'], $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author ) ) );
+		$this->assertSame( $posts['editor'], $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$editor ) ) );
+		$this->assertSame( $this->sorted( array( $posts['others']['publish'], $posts['own']['draft'] ) ), $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author, array( 'ids__in' => $saved ) ) ) );
+		$this->assertSame( array( $posts['others']['publish'] ), $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author, array( 'ids__in' => array( $posts['others']['publish'] ) ) ) ) );
+		$this->assertSame( $this->sorted( $saved ), $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$editor, array( 'ids__in' => $saved ) ) ) );
+	}
+
+	public function for_joins_by_another_plugin(): array {
+		global $wpdb;
+
+		return array(
+			'subquery with a comment holding a parenthesis' => array( "LEFT JOIN (SELECT ID AS tp_extra_id /* ) */ FROM {$wpdb->posts} WHERE 1=1) AS tp_extra ON tp_extra.tp_extra_id = {$wpdb->posts}.ID" ),
+			'quoted value'              => array( "LEFT JOIN {$wpdb->postmeta} AS tp_extra ON (tp_extra.post_id = {$wpdb->posts}.ID AND tp_extra.meta_key = 'WHERE 1=1')" ),
+			'EXISTS subquery in its ON' => array( "LEFT JOIN {$wpdb->postmeta} AS tp_extra ON (tp_extra.post_id = {$wpdb->posts}.ID AND tp_extra.meta_key = 'tp_extra' AND EXISTS (SELECT 1 FROM {$wpdb->posts} AS tp_any WHERE 1=1))" ),
+		);
+	}
+
+	/**
+	 * @dataProvider for_joins_by_another_plugin
+	 */
+	public function test_post_lookup_keeps_its_visibility_rules_whatever_shape_another_plugins_join_has( string $join ): void {
+		$posts = $this->visibility_fixture();
+
+		$this->join_by_another_plugin( $join );
+
+		$this->assertSame( $posts['author'], $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author ) ) );
+	}
+
+	/**
+	 * @dataProvider for_split_pages
+	 */
+	public function test_post_lookup_keeps_its_visibility_rules_when_another_plugin_joins_a_table_and_splits_the_query( string $when ): void {
+		$posts  = $this->visibility_fixture();
+		$saved  = array( $posts['others']['publish'], $posts['others']['private'], $posts['own']['draft'] );
+		$splits = 'late' === $when ? 1 : 0;
+
+		$this->join_by_another_plugin( self::derived_table_join() );
+		$this->split_by_another_plugin( $when );
+
+		$this->assertSame( $posts['author'], $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author ) ) );
+		$this->assertSame( $splits, $this->split_id_queries, 'split ID queries of the lookup' );
+
+		$this->split_id_queries = 0;
+
+		$this->assertSame( $this->sorted( array( $posts['others']['publish'], $posts['own']['draft'] ) ), $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author, array( 'ids__in' => $saved ) ) ) );
+		$this->assertSame( $splits, $this->split_id_queries, 'split ID queries of the saved-value load' );
+	}
+
+	/**
+	 * @dataProvider for_split_pages
+	 */
+	public function test_pages_hold_only_visible_posts_when_another_plugin_joins_a_table_and_splits_the_query( string $when, int $splits ): void {
+		$this->join_by_another_plugin( self::derived_table_join() );
+		$this->flush_cache_before_each_lookup();
+		$this->test_pages_hold_only_visible_posts_when_another_plugin_splits_the_query( $when, $splits );
+	}
+
+	public function test_pages_hold_only_visible_posts_when_another_plugin_joins_a_table(): void {
+		$this->join_by_another_plugin( self::derived_table_join() );
+		$this->flush_cache_before_each_lookup();
+		$this->test_pages_hold_only_visible_posts_when_hidden_ones_sort_first();
+	}
+
+	/**
+	 * For tests that reuse a test whose lookups keep the cache.
+	 */
+	private function flush_cache_before_each_lookup(): void {
+		add_action(
+			'pre_get_posts',
+			function (): void {
+				if ( $this->in_lookup ) {
+					wp_cache_flush();
+				}
+			}
+		);
+	}
+
+	public function for_harmless_additions(): array {
+		global $wpdb;
+
+		return array(
+			'condition with a subquery'          => array( 'posts_where', fn( string $sql ): string => $sql . " AND {$wpdb->posts}.ID IN (SELECT ID FROM {$wpdb->posts} WHERE 1=1)" ),
+			'condition ending in a line comment' => array( 'posts_where', fn( string $sql ): string => $sql . ' AND 1=1 -- checked by another plugin' ),
+			'top-level OR that matches nothing'  => array( 'posts_where', fn( string $sql ): string => $sql . ' OR 1=0' ),
+			'comment added to the request'       => array( 'posts_request', fn( string $sql ): string => '/* another plugin */ ' . $sql ),
+		);
+	}
+
+	/**
+	 * @dataProvider for_harmless_additions
+	 */
+	public function test_post_lookup_keeps_its_results_when_another_plugin_adds_harmless_sql( string $hook, callable $callback ): void {
+		$posts = $this->visibility_fixture();
+
+		add_filter( $hook, fn( string $sql ): string => $this->in_lookup ? $callback( $sql ) : $sql );
+
+		$this->assertSame( $posts['author'], $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author ) ) );
+		$this->assertSame( $posts['editor'], $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$editor ) ) );
+	}
+
+	public function test_post_lookup_keeps_its_visibility_rules_when_another_plugin_adds_a_top_level_or(): void {
+		global $wpdb;
+
+		$posts = $this->visibility_fixture();
+
+		add_filter( 'posts_where', fn( string $sql ): string => $this->in_lookup ? $sql . " OR {$wpdb->posts}.post_status = 'private'" : $sql );
+
+		$this->assertSame( $posts['author'], $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author ) ) );
+	}
+
+	/**
+	 * @dataProvider for_post_status_any
+	 */
+	public function test_post_lookup_finds_a_search_for_sql_text( array $config ): void {
+		$found = $this->post( self::$other, 'publish', array( 'post_title' => 'Notes on WHERE 1=1' ) );
+
+		$this->post( self::$other, 'draft', array( 'post_title' => 'Draft on WHERE 1=1' ) );
+		$this->post( self::$other, 'publish' );
+
+		$this->assertSame( array( $found ), $this->ids( $this->find_cleanly( array_merge( self::ANY_STATUS, $config ), self::$author, array( 'search' => 'WHERE 1=1' ) ) ) );
+	}
+
+	public function for_suppressed_and_turned_back_on(): array {
+		return array(
+			'turned back on'  => array( true ),
+			'left suppressed' => array( false ),
+		);
+	}
+
+	/**
+	 * @dataProvider for_suppressed_and_turned_back_on
+	 */
+	public function test_post_lookup_keeps_its_visibility_rules_when_another_plugin_turns_filters_back_on( bool $turn_on ): void {
+		$posts   = $this->visibility_fixture();
+		$options = array_merge( self::ANY_STATUS, array( 'suppress_filters' => true ) );
+		$saved   = array( $posts['others']['publish'], $posts['others']['private'], $posts['own']['draft'] );
+		$joined  = 0;
+
+		add_action(
+			'pre_get_posts',
+			function ( WP_Query $query ) use ( $turn_on ): void {
+				if ( $turn_on && $this->in_lookup ) {
+					$query->set( 'suppress_filters', false );
+				}
+			}
+		);
+		add_filter(
+			'posts_join',
+			function ( string $sql ) use ( &$joined ): string {
+				++$joined;
+
+				return $sql . ' ' . self::derived_table_join();
+			}
+		);
+
+		$this->assertSame( $posts['author'], $this->ids( $this->find_cleanly( $options, self::$author ) ) );
+		$this->assertSame( $this->sorted( array( $posts['others']['publish'], $posts['own']['draft'] ) ), $this->ids( $this->find_cleanly( $options, self::$author, array( 'ids__in' => $saved ) ) ) );
+		$this->assertSame( $turn_on ? 2 : 0, $joined, 'the join ran only with filters on' );
+	}
+
+	public function for_rewrites_by_another_plugin(): array {
+		global $wpdb;
+
+		$plain = "SELECT {$wpdb->posts}.* FROM {$wpdb->posts} WHERE 1=1 AND {$wpdb->posts}.post_type = 'post'";
+
+		return array(
+			'WHERE rebuilt after the lookup'         => array( 'posts_clauses_request', fn( array $clauses ): array => array_merge( $clauses, array( 'where' => " AND {$wpdb->posts}.post_type = 'post'" ) ), '' ),
+			'WHERE rebuilt after the lookup, joined' => array( 'posts_clauses_request', fn( array $clauses ): array => array_merge( $clauses, array( 'where' => " AND {$wpdb->posts}.post_type = 'post'" ) ), self::derived_table_join() ),
+			'request replaced'                       => array( 'posts_request', fn(): string => $plain, '' ),
+		);
+	}
+
+	/**
+	 * Each rewrite runs after the lookup's own callbacks.
+	 *
+	 * @dataProvider for_rewrites_by_another_plugin
+	 */
+	public function test_post_lookup_returns_nothing_when_another_plugin_rewrites_its_query( string $hook, callable $rewrite, string $join ): void {
+		$posts = $this->visibility_fixture();
+
+		if ( '' !== $join ) {
+			$this->join_by_another_plugin( $join );
+		}
+
+		add_action(
+			'pre_get_posts',
+			function () use ( $hook, $rewrite ): void {
+				remove_filter( $hook, $rewrite, PHP_INT_MAX );
+				add_filter( $hook, $rewrite, PHP_INT_MAX );
+			}
+		);
+
+		$this->assertNotEmpty( $posts['author'] );
+		$this->assertSame( array(), $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author ) ) );
+	}
+
+	public function test_post_lookup_returns_nothing_when_another_plugin_replaces_its_split_id_query_first(): void {
+		global $wpdb;
+
+		$posts = $this->visibility_fixture();
+
+		$this->split_by_another_plugin( 'late' );
+		add_filter( 'posts_request_ids', fn( string $request ): string => $this->in_lookup ? "SELECT {$wpdb->posts}.ID FROM {$wpdb->posts} WHERE 1=1 AND {$wpdb->posts}.post_type = 'post'" : $request );
+
+		$this->assertNotEmpty( $posts['author'] );
+		$this->assertSame( array(), $this->ids( $this->find_cleanly( self::ANY_STATUS, self::$author ) ) );
+		$this->assertSame( 1, $this->split_id_queries );
+	}
+
+	/**
+	 * Another user's posts in four statuses plus a second published one, and
+	 * the two published posts an Author may see.
+	 *
+	 * @return array{others: array<string, int>, published: int[]}
+	 */
+	private function published_pair(): array {
+		$others = array();
+
+		foreach ( array( 'publish', 'private', 'draft', 'pending' ) as $status ) {
+			$others[ $status ] = $this->post( self::$other, $status );
+		}
+
+		return array(
+			'others'    => $others,
+			'published' => $this->sorted( array( $others['publish'], $this->post( self::$other, 'publish' ) ) ),
+		);
+	}
+
+	/**
+	 * Acts as another plugin that adds its own join to lookups' meta queries.
+	 *
+	 * @param callable(int): string $join Gets the call count, starting at 1.
+	 */
+	private function meta_join_by_another_plugin( callable $join, int $priority = 10 ): void {
+		$calls = 0;
+
+		add_filter(
+			'get_meta_sql',
+			function ( $sql ) use ( $join, &$calls ) {
+				if ( ! $this->in_lookup || ! is_array( $sql ) ) {
+					return $sql;
+				}
+
+				++$calls;
+				$sql['join'] .= $join( $calls );
+
+				return $sql;
+			},
+			$priority
+		);
+	}
+
+	/**
+	 * A join to a derived table with its own `WHERE 1=1`, named apart by the
+	 * suffix.
+	 */
+	private static function derived_meta_join( string $suffix = '' ): string {
+		global $wpdb;
+
+		return " LEFT JOIN (SELECT post_id AS tp_meta_id FROM {$wpdb->postmeta} WHERE 1=1 AND meta_key = 'tp_none') AS tp_meta{$suffix} ON tp_meta{$suffix}.tp_meta_id = {$wpdb->posts}.ID";
+	}
+
+	public function for_meta_queries_holding_where(): array {
+		return array(
+			'NOT EXISTS key, suppress_filters'             => array( 'key', array( 'suppress_filters' => true ), '' ),
+			'NOT EXISTS key, default filters'              => array( 'key', array(), '' ),
+			'meta join by another plugin, suppress_filters' => array( 'join', array( 'suppress_filters' => true ), '' ),
+			'meta join by another plugin, default filters' => array( 'join', array(), '' ),
+			'meta join by another plugin, late split, suppressed' => array( 'join', array( 'suppress_filters' => true ), 'late' ),
+		);
+	}
+
+	/**
+	 * @dataProvider for_meta_queries_holding_where
+	 */
+	public function test_post_lookup_keeps_its_visibility_rules_when_its_meta_query_holds_where( string $source, array $config, string $split ): void {
+		$posts   = $this->published_pair();
+		$key     = 'key' === $source ? 'WHERE 1=1' : 'tp_missing';
+		$options = array_merge(
+			self::ANY_STATUS,
+			array(
+				'meta_query' => array(
+					array(
+						'key'     => $key,
+						'compare' => 'NOT EXISTS',
+					),
+				),
+			),
+			$config
+		);
+		$splits  = '' === $split ? 0 : 1;
+
+		if ( 'join' === $source ) {
+			$this->meta_join_by_another_plugin( fn(): string => self::derived_meta_join() );
+		}
+
+		if ( '' !== $split ) {
+			$this->split_by_another_plugin( $split );
+		}
+
+		$this->assertSame( $posts['published'], $this->ids( $this->find_cleanly( $options, self::$author ) ) );
+		$this->assertSame( $splits, $this->split_id_queries, 'split ID queries of the lookup' );
+
+		$this->split_id_queries = 0;
+
+		$this->assertSame( array( $posts['published'][0] ), $this->ids( $this->find_cleanly( $options, self::$author, array( 'ids__in' => array( $posts['published'][0], $posts['others']['draft'] ) ) ) ) );
+		$this->assertSame( $splits, $this->split_id_queries, 'split ID queries of the saved-value load' );
+	}
+
+	public function for_meta_joins_that_change(): array {
+		return array(
+			'text changing per call'       => array( fn( int $call, string $join ): string => $join . self::derived_meta_join( (string) $call ), array( true, true, true ) ),
+			'empty on later calls'         => array( fn( int $call, string $join ): string => 1 === $call ? $join . self::derived_meta_join() : '', array( true, false, false ) ),
+			'added on the first call only' => array( fn( int $call, string $join ): string => 1 === $call ? $join . self::derived_meta_join() : $join, array( true, true, true ) ),
+		);
+	}
+
+	/**
+	 * Each lookup makes one meta query call for its query; a lookup that
+	 * cannot place its rules returns nothing.
+	 *
+	 * @dataProvider for_meta_joins_that_change
+	 * @param callable(int, string): string $join   Gets the call count and the join, returns the new join.
+	 * @param bool[]                        $listed Whether each of three lookups lists its posts.
+	 */
+	public function test_post_lookup_keeps_its_visibility_rules_when_another_plugins_meta_join_changes( callable $join, array $listed ): void {
+		$posts   = $this->published_pair();
+		$options = array_merge(
+			self::ANY_STATUS,
+			array(
+				'suppress_filters' => true,
+				'meta_query'       => array(
+					array(
+						'key'     => 'tp_missing',
+						'compare' => 'NOT EXISTS',
+					),
+				),
+			)
+		);
+		$calls   = 0;
+
+		add_filter(
+			'get_meta_sql',
+			function ( $sql, $queries, $type, $table, $column, $context ) use ( $join, &$calls ) {
+				if ( ! $this->in_lookup || ! $context instanceof WP_Query || ! is_array( $sql ) ) {
+					return $sql;
+				}
+
+				++$calls;
+				$sql['join'] = $join( $calls, $sql['join'] );
+
+				return $sql;
+			},
+			10,
+			6
+		);
+
+		foreach ( $listed as $index => $lists ) {
+			$this->assertSame( $lists ? $posts['published'] : array(), $this->ids( $this->find_cleanly( $options, self::$author ) ), 'lookup ' . ( $index + 1 ) );
+			$this->assertSame( $index + 1, $calls, 'meta query calls after lookup ' . ( $index + 1 ) );
+		}
+	}
+
+	public function test_post_lookup_returns_nothing_when_another_plugin_adds_a_meta_join_after_the_lookup_records_it(): void {
+		$posts   = $this->published_pair();
+		$options = array_merge(
+			self::ANY_STATUS,
+			array(
+				'suppress_filters' => true,
+				'meta_query'       => array(
+					array(
+						'key'     => 'tp_missing',
+						'compare' => 'NOT EXISTS',
+					),
+				),
+			)
+		);
+		$late    = function ( $sql ) {
+			if ( $this->in_lookup && is_array( $sql ) ) {
+				$sql['join'] .= self::derived_meta_join();
+			}
+
+			return $sql;
+		};
+
+		add_action(
+			'pre_get_posts',
+			function () use ( $late ): void {
+				remove_filter( 'get_meta_sql', $late, PHP_INT_MAX );
+				add_filter( 'get_meta_sql', $late, PHP_INT_MAX );
+			}
+		);
+
+		$this->assertNotEmpty( $posts['published'] );
+		$this->assertSame( array(), $this->ids( $this->find_cleanly( $options, self::$author ) ) );
+	}
+
+	/**
+	 * WordPress joins each attachment's parent to check its status when a
+	 * custom taxonomy query selects attachments.
+	 */
+	public function test_attachment_lookup_keeps_its_visibility_rules_with_a_meta_query_and_the_parent_join(): void {
+		register_taxonomy( 'tp_group', 'attachment' );
+
+		$group    = self::factory()->term->create( array( 'taxonomy' => 'tp_group' ) );
+		$draft    = $this->post( self::$other, 'draft' );
+		$attach   = function ( int $parent_id, string $file ) use ( $group ): int {
+			$id = self::factory()->attachment->create_object(
+				array(
+					'file'           => $file,
+					'post_parent'    => $parent_id,
+					'post_author'    => self::$other,
+					'post_mime_type' => 'image/jpeg',
+				)
+			);
+
+			wp_set_object_terms( $id, $group, 'tp_group' );
+
+			return $id;
+		};
+		$hidden   = $attach( $draft, 'hidden.jpg' );
+		$shown    = $attach( 0, 'shown.jpg' );
+		$requests = array();
+		$options  = array(
+			'post_type'        => array( 'attachment' ),
+			'post_status'      => 'any',
+			'suppress_filters' => true,
+			'tax_query'        => array(
+				array(
+					'taxonomy' => 'tp_group',
+					'terms'    => array( $group ),
+				),
+			),
+			'meta_query'       => array(
+				array(
+					'key'     => 'tp_missing',
+					'compare' => 'NOT EXISTS',
+				),
+			),
+		);
+
+		add_filter(
+			'posts_pre_query',
+			function ( $posts, WP_Query $query ) use ( &$requests ) {
+				if ( $this->in_lookup ) {
+					$requests[] = (string) $query->request;
+				}
+
+				return $posts;
+			},
+			10,
+			2
+		);
+		$this->meta_join_by_another_plugin( fn(): string => self::derived_meta_join() );
+
+		$this->assertSame( array( $shown ), $this->ids( $this->find_cleanly( $options, self::$author ) ) );
+		$this->assertSame( $this->sorted( array( $shown, $hidden ) ), $this->ids( $this->find_cleanly( $options, self::$editor ) ) );
+		$this->assertCount( 2, $requests );
+		$this->assertStringContainsString( self::derived_meta_join() . ' LEFT JOIN ' . $GLOBALS['wpdb']->posts . ' AS p2 ON (', $requests[0], 'the meta join comes right before the post-status parent join' );
+	}
+
+	public function for_plain_queries(): array {
+		return array(
+			'meta query' => array(
+				array(
+					'meta_query' => array(
+						array(
+							'key'     => 'tp_missing',
+							'compare' => 'NOT EXISTS',
+						),
+					),
+				),
+			),
+			'tax query'  => array(
+				array(
+					'tax_query' => array(
+						array(
+							'taxonomy' => 'category',
+							'terms'    => array( (int) get_option( 'default_category' ) ),
+						),
+					),
+				),
+			),
+		);
+	}
+
+	/**
+	 * @dataProvider for_plain_queries
+	 */
+	public function test_post_lookup_keeps_its_results_with_suppressed_filters_and_a_plain_query( array $query ): void {
+		$posts   = $this->visibility_fixture();
+		$options = array_merge( self::ANY_STATUS, array( 'suppress_filters' => true ), $query );
+
+		$this->assertSame( $posts['author'], $this->ids( $this->find_cleanly( $options, self::$author ) ) );
+		$this->assertSame( $posts['editor'], $this->ids( $this->find_cleanly( $options, self::$editor ) ) );
+	}
+
+	public function for_earlier_joins(): array {
+		return array(
+			'request'          => array( 'posts_pre_query' ),
+			'split ID request' => array( 'posts_request_ids' ),
+		);
+	}
+
+	/**
+	 * @dataProvider for_earlier_joins
+	 */
+	public function test_post_lookup_returns_nothing_with_suppressed_filters_when_an_earlier_callback_joins_a_table( string $hook ): void {
+		global $wpdb;
+
+		$posts   = $this->visibility_fixture();
+		$options = array_merge( self::ANY_STATUS, array( 'suppress_filters' => true ) );
+		$join    = fn( string $sql ): string => str_replace( "FROM {$wpdb->posts} ", "FROM {$wpdb->posts} " . self::derived_table_join() . ' ', $sql );
+
+		if ( 'posts_pre_query' === $hook ) {
+			add_filter(
+				$hook,
+				function ( $found, WP_Query $query ) use ( $join ) {
+					if ( $this->in_lookup ) {
+						$query->request = $join( (string) $query->request );
+					}
+
+					return $found;
+				},
+				10,
+				2
+			);
+		} else {
+			$this->split_by_another_plugin( 'late' );
+			add_filter( $hook, fn( string $request ): string => $this->in_lookup ? $join( $request ) : $request );
+		}
+
+		$this->assertNotEmpty( $posts['author'] );
+		$this->assertSame( array(), $this->ids( $this->find_cleanly( $options, self::$author ) ) );
+		$this->assertSame( 'posts_pre_query' === $hook ? 0 : 1, $this->split_id_queries );
 	}
 
 	public function test_signed_options_survive_the_attribute_round_trip(): void {
