@@ -197,18 +197,38 @@ class TypeField extends Field {
 			);
 		}
 
-		$query    = new WP_Query();
-		$restrict = static function ( $posts, WP_Query $current ) use ( $query, $ids ) {
+		$query        = new WP_Query();
+		$restrict     = static function ( $posts, WP_Query $current ) use ( $query, $ids ) {
 			if ( $current !== $query ) {
 				return $posts;
 			}
 
 			return self::restrict_posts_request( $posts, $current, $ids );
 		};
+		$unsplit      = static function ( $split, WP_Query $current ) use ( $query ) {
+			return $current === $query ? false : $split;
+		};
+		$restrict_ids = static function ( $request, WP_Query $current ) use ( $query, $ids ) {
+			global $wpdb;
 
+			if ( $current !== $query ) {
+				return $request;
+			}
+
+			// Match no rows when the restriction cannot be placed.
+			return self::restricted_request( (string) $request, $ids ) ?? "SELECT {$wpdb->posts}.ID FROM {$wpdb->posts} WHERE 1=0";
+		};
+
+		// A split rebuilds the ID query without the restricted request, so the
+		// lookup keeps its query whole, and restricts the ID query if a later
+		// callback splits it anyway. Both filters run even with `suppress_filters`.
 		add_filter( 'posts_pre_query', $restrict, PHP_INT_MAX, 2 );
+		add_filter( 'split_the_query', $unsplit, PHP_INT_MAX, 2 );
+		add_filter( 'posts_request_ids', $restrict_ids, PHP_INT_MAX, 2 );
 		$query->query( array_merge( $defaults, $options, $page ) );
 		remove_filter( 'posts_pre_query', $restrict, PHP_INT_MAX );
+		remove_filter( 'split_the_query', $unsplit, PHP_INT_MAX );
+		remove_filter( 'posts_request_ids', $restrict_ids, PHP_INT_MAX );
 
 		if ( $paged < $query->max_num_pages ) {
 			$return['pagination']['more'] = true;
@@ -651,18 +671,39 @@ class TypeField extends Field {
 	 */
 	private static function restrict_posts_request( $posts, WP_Query $query, ?array $ids ): ?array {
 
-		global $wpdb;
-
-		$anchor   = 'WHERE 1=1';
-		$request  = (string) $query->request;
-		$position = strpos( $request, $anchor );
+		$request = null === $posts ? self::restricted_request( (string) $query->request, $ids ) : null;
 
 		// Another callback answered the query, or rewrote it beyond recognition.
-		if ( null !== $posts || false === $position ) {
+		if ( null === $request ) {
 			$query->found_posts   = 0;
 			$query->max_num_pages = 0;
 
 			return array();
+		}
+
+		$query->request = $request;
+
+		return null;
+
+	}
+
+
+	/**
+	 * Places the visibility clause, and the requested IDs, at the request's
+	 * first `WHERE 1=1`.
+	 *
+	 * @param int[]|null $ids
+	 * @return string|null Null when the request has no `WHERE 1=1`.
+	 */
+	private static function restricted_request( string $request, ?array $ids ): ?string {
+
+		global $wpdb;
+
+		$anchor   = 'WHERE 1=1';
+		$position = strpos( $request, $anchor );
+
+		if ( false === $position ) {
+			return null;
 		}
 
 		$where = $anchor . ' AND ' . self::post_visibility_sql();
@@ -671,9 +712,7 @@ class TypeField extends Field {
 			$where .= " AND {$wpdb->posts}.ID IN (" . implode( ',', $ids ) . ')';
 		}
 
-		$query->request = substr_replace( $request, $where, $position, strlen( $anchor ) );
-
-		return null;
+		return substr_replace( $request, $where, $position, strlen( $anchor ) );
 
 	}
 
