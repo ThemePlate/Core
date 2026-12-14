@@ -109,7 +109,12 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	private static int $editor;
 
 	/**
-	 * Split ID queries that reached the end of `posts_request_ids`.
+	 * Whether a lookup handler is running.
+	 */
+	private bool $in_lookup = false;
+
+	/**
+	 * Split ID queries of lookups that reached the end of `posts_request_ids`.
 	 */
 	private int $split_id_queries = 0;
 
@@ -171,6 +176,8 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 
 		ob_start();
 
+		$this->in_lookup = true;
+
 		try {
 			if ( is_callable( $handler ) ) {
 				$handler();
@@ -181,6 +188,8 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 
 				return 'die:' . $e->getCode() . ':' . $e->getMessage();
 			}
+		} finally {
+			$this->in_lookup = false;
 		}
 
 		return json_decode( (string) ob_get_clean(), true );
@@ -300,8 +309,8 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		$id_query = function ( string $request ) use ( $when ): string {
 			global $wpdb;
 
-			// Creating posts runs queries too; only those during a lookup request count.
-			if ( array() === $_GET ) {
+			// Creating posts runs queries too; only those of a lookup count.
+			if ( ! $this->in_lookup ) {
 				return $request;
 			}
 
