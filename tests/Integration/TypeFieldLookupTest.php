@@ -1483,9 +1483,9 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	 * @dataProvider for_users_who_cannot_list_users
 	 */
 	public function test_user_search_leaves_out_email_and_website_for_users_who_cannot_list_users( string $role ): void {
-		$user   = 'editor' === $role ? self::$editor : self::$author;
-		$target = $this->listed_user( 'alpha', 'Alpha Person' );
-		$at     = $this->listed_user( 'bravo', 'Front @ Desk' );
+		$user    = 'editor' === $role ? self::$editor : self::$author;
+		$target  = $this->listed_user( 'alpha', 'Alpha Person' );
+		$with_at = $this->listed_user( 'bravo', 'Front @ Desk' );
 
 		$this->assertFalse( user_can( $user, 'list_users' ) );
 
@@ -1497,7 +1497,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 			$this->assertSame( array(), $this->search_users( $term, $user ), $term );
 		}
 
-		$this->assertContains( $at, $this->search_users( 'Front @', $user ) );
+		$this->assertContains( $with_at, $this->search_users( 'Front @', $user ) );
 	}
 
 	public function test_user_search_ignores_search_columns_sent_with_the_request(): void {

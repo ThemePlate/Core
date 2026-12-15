@@ -412,7 +412,7 @@ class TypeField extends Field {
 	 */
 	private static function names_user_search_column( $columns ): bool {
 
-		return is_array( $columns ) && array() !== array_intersect( $columns, self::USER_SEARCH_COLUMNS );
+		return array() !== array_intersect( (array) $columns, self::USER_SEARCH_COLUMNS );
 
 	}
 
