@@ -39,6 +39,16 @@ class TypeField extends Field {
 		),
 	);
 
+	/**
+	 * The columns `WP_User_Query` accepts in `search_columns`.
+	 */
+	private const USER_SEARCH_COLUMNS = array( 'ID', 'user_login', 'user_email', 'user_url', 'user_nicename', 'display_name' );
+
+	/**
+	 * The columns WordPress's REST users endpoint searches for users without `list_users`.
+	 */
+	private const UNLISTED_USER_SEARCH_COLUMNS = array( 'ID', 'user_login', 'user_nicename', 'display_name' );
+
 
 	protected static function get_correct_type( string $type ): string {
 
@@ -368,7 +378,13 @@ class TypeField extends Field {
 			add_action( 'pre_user_query', $narrow, PHP_INT_MAX );
 		}
 
-		$query->prepare_query( array_merge( $defaults, $options, $page ) );
+		$args = array_merge( $defaults, $options, $page );
+
+		if ( ! current_user_can( 'list_users' ) && ! self::names_user_search_column( $args['search_columns'] ?? null ) ) {
+			$args['search_columns'] = self::UNLISTED_USER_SEARCH_COLUMNS;
+		}
+
+		$query->prepare_query( $args );
 		remove_action( 'pre_user_query', $narrow, PHP_INT_MAX );
 		$query->query();
 
@@ -387,6 +403,16 @@ class TypeField extends Field {
 		echo wp_json_encode( $return );
 
 		wp_die();
+
+	}
+
+
+	/**
+	 * @param mixed $columns
+	 */
+	private static function names_user_search_column( $columns ): bool {
+
+		return array() !== array_intersect( (array) $columns, self::USER_SEARCH_COLUMNS );
 
 	}
 

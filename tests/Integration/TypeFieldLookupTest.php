@@ -1447,6 +1447,138 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * An Editor with a distinct value in each column a user search can look at.
+	 */
+	private function listed_user( string $name, string $display_name ): int {
+		return self::factory()->user->create(
+			array(
+				'role'          => 'editor',
+				'user_login'    => $name . '-handle',
+				'user_nicename' => $name . '-slug',
+				'user_email'    => $name . '-inbox@mail.example',
+				'user_url'      => 'https://' . $name . '-home.example',
+				'display_name'  => $display_name,
+			)
+		);
+	}
+
+	/**
+	 * @return int[]
+	 */
+	private function search_users( string $term, int $user, array $options = array() ): array {
+		$options = array_merge( array( 'role' => array( 'editor' ) ), $options );
+
+		return $this->ids( $this->find( 'user', $options, $user, array( 'search' => $term ) ) );
+	}
+
+	public function for_users_who_cannot_list_users(): array {
+		return array(
+			'author' => array( 'author' ),
+			'editor' => array( 'editor' ),
+		);
+	}
+
+	/**
+	 * @dataProvider for_users_who_cannot_list_users
+	 */
+	public function test_user_search_leaves_out_email_and_website_for_users_who_cannot_list_users( string $role ): void {
+		$user    = 'editor' === $role ? self::$editor : self::$author;
+		$target  = $this->listed_user( 'alpha', 'Alpha Person' );
+		$with_at = $this->listed_user( 'bravo', 'Front @ Desk' );
+
+		$this->assertFalse( user_can( $user, 'list_users' ) );
+
+		foreach ( array( 'Alpha Person', 'alpha-handle', 'alpha-slug', (string) $target ) as $term ) {
+			$this->assertContains( $target, $this->search_users( $term, $user ), $term );
+		}
+
+		foreach ( array( 'alpha-inbox@', 'alpha-inbox', 'mail.example', 'bravo-inbox@mail.example', 'alpha-home', 'https://alpha-home.example' ) as $term ) {
+			$this->assertSame( array(), $this->search_users( $term, $user ), $term );
+		}
+
+		$this->assertContains( $with_at, $this->search_users( 'Front @', $user ) );
+	}
+
+	public function test_user_search_ignores_search_columns_sent_with_the_request(): void {
+		$this->listed_user( 'alpha', 'Alpha Person' );
+
+		$extra = array(
+			'search' => 'alpha-inbox@mail.example',
+			'_page'  => array(
+				'paged'          => 1,
+				'search_columns' => array( 'user_email' ),
+			),
+		);
+
+		$this->assertSame( array(), $this->ids( $this->find( 'user', array( 'role' => array( 'editor' ) ), self::$author, $extra ) ) );
+	}
+
+	public function test_user_search_uses_the_columns_the_field_configures(): void {
+		$target = $this->listed_user( 'alpha', 'Alpha Person' );
+
+		$this->assertSame( array( $target ), $this->search_users( 'alpha-inbox@mail.example', self::$author, array( 'search_columns' => array( 'user_email' ) ) ) );
+		$this->assertSame( array(), $this->search_users( 'alpha-handle', self::$author, array( 'search_columns' => array( 'display_name' ) ) ) );
+	}
+
+	public function for_search_columns_naming_no_column(): array {
+		return array(
+			'unknown names' => array( array( 'tp_first', 'tp_second' ) ),
+			'null'          => array( null ),
+			'empty string'  => array( '' ),
+		);
+	}
+
+	public function for_search_columns_naming_no_column_or_an_unknown_string(): array {
+		return array_merge( $this->for_search_columns_naming_no_column(), array( 'unknown string' => array( 'tp_first' ) ) );
+	}
+
+	/**
+	 * @dataProvider for_search_columns_naming_no_column_or_an_unknown_string
+	 * @param mixed $columns
+	 */
+	public function test_search_columns_naming_no_column_count_as_not_configured( $columns ): void {
+		$target  = $this->listed_user( 'alpha', 'Alpha Person' );
+		$options = array( 'search_columns' => $columns );
+
+		$this->assertSame( array(), $this->search_users( 'alpha-inbox@mail.example', self::$author, $options ) );
+		$this->assertSame( array( $target ), $this->search_users( 'Alpha Person', self::$author, $options ) );
+	}
+
+	/**
+	 * @dataProvider for_search_columns_naming_no_column
+	 * @param mixed $columns
+	 */
+	public function test_search_columns_naming_no_column_keep_the_full_search_for_users_who_can_list_users( $columns ): void {
+		$target = $this->listed_user( 'alpha', 'Alpha Person' );
+		$admin  = self::factory()->user->create( array( 'role' => 'administrator' ) );
+
+		$this->assertTrue( user_can( $admin, 'list_users' ) );
+		$this->assertSame( array( $target ), $this->search_users( 'alpha-inbox@mail.example', $admin, array( 'search_columns' => $columns ) ) );
+	}
+
+	public function test_user_search_keeps_email_and_website_for_users_who_can_list_users(): void {
+		$target = $this->listed_user( 'alpha', 'Alpha Person' );
+		$admin  = self::factory()->user->create( array( 'role' => 'administrator' ) );
+
+		$this->assertTrue( user_can( $admin, 'list_users' ) );
+
+		foreach ( array( 'alpha-inbox@', 'alpha-inbox', 'alpha-home' ) as $term ) {
+			$this->assertSame( array( $target ), $this->search_users( $term, $admin ), $term );
+		}
+	}
+
+	public function test_saved_users_load_for_users_who_cannot_list_users(): void {
+		$alpha = $this->listed_user( 'alpha', 'Alpha Person' );
+		$bravo = $this->listed_user( 'bravo', 'Bravo Person' );
+
+		$this->listed_user( 'charlie', 'Charlie Person' );
+
+		$found = $this->find( 'user', array( 'role' => array( 'editor' ) ), self::$author, array( 'ids__in' => array( $alpha, $bravo ) ) );
+
+		$this->assertSame( $this->sorted( array( $alpha, $bravo ) ), $this->ids( $found ) );
+	}
+
 	public function test_requested_term_ids_only_narrow_the_configured_query(): void {
 		list( $a, $b, $c ) = $this->terms( 'category', 3 );
 
