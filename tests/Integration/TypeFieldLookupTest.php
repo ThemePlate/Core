@@ -1087,6 +1087,46 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		}
 	}
 
+	public function for_query_parts_another_plugin_extends(): array {
+		return array(
+			'meta query, default filters'  => array( 'get_meta_sql', array() ),
+			'meta query, suppress_filters' => array( 'get_meta_sql', array( 'suppress_filters' => true ) ),
+			'date query, default filters'  => array( 'get_date_sql', array() ),
+			'date query, suppress_filters' => array( 'get_date_sql', array( 'suppress_filters' => true ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider for_query_parts_another_plugin_extends
+	 */
+	public function test_post_lookup_keeps_its_visibility_rules_when_another_plugin_adds_a_top_level_or_to_part_of_its_query( string $hook, array $config ): void {
+		global $wpdb;
+
+		$posts   = $this->two_published_posts();
+		$or      = " OR {$wpdb->posts}.post_status = 'private'";
+		$options = self::meta_query_options( array_merge( array( 'date_query' => array( array( 'after' => '2000-01-01' ) ) ), $config ) );
+
+		add_filter(
+			$hook,
+			function ( $sql ) use ( $or ) {
+				if ( ! $this->in_lookup ) {
+					return $sql;
+				}
+
+				if ( is_array( $sql ) ) {
+					$sql['where'] .= $or;
+				} else {
+					$sql .= $or;
+				}
+
+				return $sql;
+			}
+		);
+
+		$this->assertSame( $posts['published'], $this->ids( $this->find_cleanly( $options, self::$author ) ) );
+		$this->assertSame( array( $posts['published'][0] ), $this->ids( $this->find_cleanly( $options, self::$author, array( 'ids__in' => array( $posts['published'][0], $posts['others']['private'] ) ) ) ) );
+	}
+
 	public function test_post_lookup_returns_nothing_when_another_plugin_adds_a_meta_join_after_the_lookup_records_it(): void {
 		$posts   = $this->two_published_posts();
 		$options = self::meta_query_options( array( 'suppress_filters' => true ) );

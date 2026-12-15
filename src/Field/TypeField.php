@@ -206,19 +206,30 @@ class TypeField extends Field {
 			'id_request' => null,
 		);
 		$restrict_where = static function ( $clauses, WP_Query $current ) use ( $query, $ids, &$seen ) {
-			if ( $current === $query && is_array( $clauses ) ) {
+			if ( $current === $query ) {
+				// WordPress casts what the callbacks return the same way.
+				$clauses          = (array) $clauses;
 				$seen['where']    = self::restricted_where( (string) ( $clauses['where'] ?? '' ), $ids );
 				$clauses['where'] = $seen['where'];
 			}
 
 			return $clauses;
 		};
-		$record_join    = static function ( $sql, $queries, $type, $table, $column, $context ) use ( $query, &$seen ) {
-			if ( $context === $query ) {
-				$seen['join'] = is_array( $sql ) && is_string( $sql['join'] ?? null ) ? $sql['join'] : null;
+		$meta_sql       = static function ( $sql, $queries, $type, $table, $column, $context ) use ( $query, &$seen ) {
+			if ( $context !== $query ) {
+				return $sql;
+			}
+
+			$seen['join'] = is_array( $sql ) && is_string( $sql['join'] ?? null ) ? $sql['join'] : null;
+
+			if ( is_array( $sql ) && is_string( $sql['where'] ?? null ) ) {
+				$sql['where'] = self::wrapped_where( $sql['where'] );
 			}
 
 			return $sql;
+		};
+		$date_sql       = static function ( $where, $date_query ) use ( $query ) {
+			return $date_query === $query->date_query && is_string( $where ) ? self::wrapped_where( $where ) : $where;
 		};
 		$record         = static function ( $posts, WP_Query $current ) use ( $query, &$seen ) {
 			if ( $current === $query ) {
@@ -258,12 +269,14 @@ class TypeField extends Field {
 		// With filters, the restriction joins the lookup's own WHERE, and the
 		// later callbacks only check that it is still there. Without them, the
 		// lookup places it in the request WordPress built, and returns nothing
-		// when another callback changed that request or its layout is unclear.
+		// when another callback changed that request or its layout is unclear;
+		// the meta and date query parts, whose filters still run, are wrapped.
 		// A split rebuilds the ID query without the restricted request, so the
 		// lookup keeps its query whole, and restricts the ID query if a later
 		// callback splits it anyway.
 		add_filter( 'posts_clauses_request', $restrict_where, PHP_INT_MAX, 2 );
-		add_filter( 'get_meta_sql', $record_join, PHP_INT_MAX, 6 );
+		add_filter( 'get_meta_sql', $meta_sql, PHP_INT_MAX, 6 );
+		add_filter( 'get_date_sql', $date_sql, PHP_INT_MAX, 2 );
 		add_filter( 'posts_pre_query', $record, PHP_INT_MIN, 2 );
 		add_filter( 'posts_pre_query', $restrict, PHP_INT_MAX, 2 );
 		add_filter( 'split_the_query', $unsplit, PHP_INT_MAX, 2 );
@@ -271,7 +284,8 @@ class TypeField extends Field {
 		add_filter( 'posts_request_ids', $restrict_ids, PHP_INT_MAX, 2 );
 		$query->query( array_merge( $defaults, $options, $page ) );
 		remove_filter( 'posts_clauses_request', $restrict_where, PHP_INT_MAX );
-		remove_filter( 'get_meta_sql', $record_join, PHP_INT_MAX );
+		remove_filter( 'get_meta_sql', $meta_sql, PHP_INT_MAX );
+		remove_filter( 'get_date_sql', $date_sql, PHP_INT_MAX );
 		remove_filter( 'posts_pre_query', $record, PHP_INT_MIN );
 		remove_filter( 'posts_pre_query', $restrict, PHP_INT_MAX );
 		remove_filter( 'split_the_query', $unsplit, PHP_INT_MAX );
@@ -798,15 +812,25 @@ class TypeField extends Field {
 
 
 	/**
-	 * Wraps the WHERE that earlier callbacks built, so a top-level `OR` in it
-	 * cannot escape the restriction, and ends it with a newline, so a trailing
-	 * line comment cannot swallow the restriction.
+	 * Adds the restriction to the WHERE that earlier callbacks built.
 	 *
 	 * @param int[]|null $ids
 	 */
 	private static function restricted_where( string $where, ?array $ids ): string {
 
-		return 'AND (1=1 ' . $where . "\n) AND " . self::restriction_sql( $ids );
+		return self::wrapped_where( $where ) . ' AND ' . self::restriction_sql( $ids );
+
+	}
+
+
+	/**
+	 * Wraps WHERE conditions so a top-level `OR` in them cannot escape the
+	 * restriction, and ends them with a newline, so a trailing line comment
+	 * cannot swallow what follows.
+	 */
+	private static function wrapped_where( string $where ): string {
+
+		return ' AND (1=1 ' . $where . "\n)";
 
 	}
 
