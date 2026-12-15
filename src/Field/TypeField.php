@@ -13,6 +13,7 @@ use ThemePlate\Core\Field;
 use ThemePlate\Core\Helper\AssetsHelper;
 use ThemePlate\Core\Helper\MainHelper;
 use WP_Error;
+use WP_Meta_Query;
 use WP_Post;
 use WP_Query;
 use WP_Term;
@@ -197,18 +198,64 @@ class TypeField extends Field {
 			);
 		}
 
-		$query        = new WP_Query();
-		$restrict     = static function ( $posts, WP_Query $current ) use ( $query, $ids ) {
+		$query          = new WP_Query();
+		$seen           = array(
+			'where'      => null,
+			'join'       => null,
+			'request'    => null,
+			'id_request' => null,
+		);
+		$restrict_where = static function ( $clauses, WP_Query $current ) use ( $query, $ids, &$seen ) {
+			if ( $current === $query ) {
+				// WordPress casts what the callbacks return the same way.
+				$clauses          = (array) $clauses;
+				$seen['where']    = self::restricted_where( (string) ( $clauses['where'] ?? '' ), $ids );
+				$clauses['where'] = $seen['where'];
+			}
+
+			return $clauses;
+		};
+		$meta_sql       = static function ( $sql, $queries, $type, $table, $column, $context ) use ( $query, &$seen ) {
+			if ( $context !== $query ) {
+				return $sql;
+			}
+
+			$seen['join'] = is_array( $sql ) && is_string( $sql['join'] ?? null ) ? $sql['join'] : null;
+
+			if ( is_array( $sql ) && is_string( $sql['where'] ?? null ) ) {
+				$sql['where'] = self::wrapped_where( $sql['where'] );
+			}
+
+			return $sql;
+		};
+		$date_sql       = static function ( $where, $date_query ) use ( $query ) {
+			return $date_query === $query->date_query && is_string( $where ) ? self::wrapped_where( $where ) : $where;
+		};
+		$record         = static function ( $posts, WP_Query $current ) use ( $query, &$seen ) {
+			if ( $current === $query ) {
+				$seen['request'] = (string) $current->request;
+			}
+
+			return $posts;
+		};
+		$restrict       = static function ( $posts, WP_Query $current ) use ( $query, $ids, &$seen ) {
 			if ( $current !== $query ) {
 				return $posts;
 			}
 
-			return self::restrict_posts_request( $posts, $current, $ids );
+			return self::restrict_posts_request( $posts, $current, $ids, $seen );
 		};
-		$unsplit      = static function ( $split, WP_Query $current ) use ( $query ) {
+		$unsplit        = static function ( $split, WP_Query $current ) use ( $query ) {
 			return $current === $query ? false : $split;
 		};
-		$restrict_ids = static function ( $request, WP_Query $current ) use ( $query, $ids ) {
+		$record_ids     = static function ( $request, WP_Query $current ) use ( $query, &$seen ) {
+			if ( $current === $query ) {
+				$seen['id_request'] = (string) $request;
+			}
+
+			return $request;
+		};
+		$restrict_ids   = static function ( $request, WP_Query $current ) use ( $query, $ids, &$seen ) {
 			global $wpdb;
 
 			if ( $current !== $query ) {
@@ -216,18 +263,33 @@ class TypeField extends Field {
 			}
 
 			// Match no rows when the restriction cannot be placed.
-			return self::restricted_request( (string) $request, $ids ) ?? "SELECT {$wpdb->posts}.ID FROM {$wpdb->posts} WHERE 1=0";
+			return self::restricted_request( (string) $request, $seen['id_request'], $current, $ids, $seen ) ?? "SELECT {$wpdb->posts}.ID FROM {$wpdb->posts} WHERE 1=0";
 		};
 
+		// With filters, the restriction joins the lookup's own WHERE, and the
+		// later callbacks only check that it is still there. Without them, the
+		// lookup places it in the request WordPress built, and returns nothing
+		// when another callback changed that request or its layout is unclear;
+		// the meta and date query parts, whose filters still run, are wrapped.
 		// A split rebuilds the ID query without the restricted request, so the
 		// lookup keeps its query whole, and restricts the ID query if a later
-		// callback splits it anyway. Both filters run even with `suppress_filters`.
+		// callback splits it anyway.
+		add_filter( 'posts_clauses_request', $restrict_where, PHP_INT_MAX, 2 );
+		add_filter( 'get_meta_sql', $meta_sql, PHP_INT_MAX, 6 );
+		add_filter( 'get_date_sql', $date_sql, PHP_INT_MAX, 2 );
+		add_filter( 'posts_pre_query', $record, PHP_INT_MIN, 2 );
 		add_filter( 'posts_pre_query', $restrict, PHP_INT_MAX, 2 );
 		add_filter( 'split_the_query', $unsplit, PHP_INT_MAX, 2 );
+		add_filter( 'posts_request_ids', $record_ids, PHP_INT_MIN, 2 );
 		add_filter( 'posts_request_ids', $restrict_ids, PHP_INT_MAX, 2 );
 		$query->query( array_merge( $defaults, $options, $page ) );
+		remove_filter( 'posts_clauses_request', $restrict_where, PHP_INT_MAX );
+		remove_filter( 'get_meta_sql', $meta_sql, PHP_INT_MAX );
+		remove_filter( 'get_date_sql', $date_sql, PHP_INT_MAX );
+		remove_filter( 'posts_pre_query', $record, PHP_INT_MIN );
 		remove_filter( 'posts_pre_query', $restrict, PHP_INT_MAX );
 		remove_filter( 'split_the_query', $unsplit, PHP_INT_MAX );
+		remove_filter( 'posts_request_ids', $record_ids, PHP_INT_MIN );
 		remove_filter( 'posts_request_ids', $restrict_ids, PHP_INT_MAX );
 
 		if ( $paged < $query->max_num_pages ) {
@@ -662,18 +724,19 @@ class TypeField extends Field {
 
 
 	/**
-	 * Adds the visibility clause, and the requested IDs, to the lookup's own
-	 * SQL. `posts_pre_query` runs even when the field sets `suppress_filters`.
+	 * Restricts the lookup's own request. `posts_pre_query` runs even when the
+	 * field sets `suppress_filters`.
 	 *
 	 * @param mixed      $posts
 	 * @param int[]|null $ids
+	 * @param array{where: string|null, join: string|null, request: string|null, id_request: string|null} $seen
 	 * @return array{}|null
 	 */
-	private static function restrict_posts_request( $posts, WP_Query $query, ?array $ids ): ?array {
+	private static function restrict_posts_request( $posts, WP_Query $query, ?array $ids, array $seen ): ?array {
 
-		$request = null === $posts ? self::restricted_request( (string) $query->request, $ids ) : null;
+		$request = null === $posts ? self::restricted_request( (string) $query->request, $seen['request'], $query, $ids, $seen ) : null;
 
-		// Another callback answered the query, or rewrote it beyond recognition.
+		// Another callback answered the query, or changed it.
 		if ( null === $request ) {
 			$query->found_posts   = 0;
 			$query->max_num_pages = 0;
@@ -689,30 +752,105 @@ class TypeField extends Field {
 
 
 	/**
-	 * Places the visibility clause, and the requested IDs, at the request's
-	 * first `WHERE 1=1`.
+	 * With filters, checks that the request still holds the lookup's WHERE.
+	 * Without them, places the restriction at the main `WHERE 1=1` of the
+	 * request WordPress built: the first one after the meta query's join, or
+	 * the first one when there is no meta query.
 	 *
 	 * @param int[]|null $ids
-	 * @return string|null Null when the request has no `WHERE 1=1`.
+	 * @param array{where: string|null, join: string|null, request: string|null, id_request: string|null} $seen
+	 * @return string|null Null when the lookup cannot tell where its restriction goes.
 	 */
-	private static function restricted_request( string $request, ?array $ids ): ?string {
+	private static function restricted_request( string $request, ?string $recorded, WP_Query $query, ?array $ids, array $seen ): ?string {
 
-		global $wpdb;
+		$anchor = 'WHERE 1=1';
 
-		$anchor   = 'WHERE 1=1';
-		$position = strpos( $request, $anchor );
+		if ( null !== $seen['where'] ) {
+			return false !== strpos( $request, $anchor . ' ' . $seen['where'] ) ? $request : null;
+		}
 
-		if ( false === $position ) {
+		if ( $request !== $recorded ) {
 			return null;
 		}
 
-		$where = $anchor . ' AND ' . self::post_visibility_sql();
+		$offset = 0;
 
-		if ( null !== $ids ) {
-			$where .= " AND {$wpdb->posts}.ID IN (" . implode( ',', $ids ) . ')';
+		if ( $query->meta_query instanceof WP_Meta_Query && array() !== $query->meta_query->queries ) {
+			$join = (string) $seen['join'];
+
+			if ( '' === $join || 1 !== substr_count( $request, $join ) ) {
+				return null;
+			}
+
+			$offset = (int) strpos( $request, $join ) + strlen( $join );
 		}
 
-		return substr_replace( $request, $where, $position, strlen( $anchor ) );
+		$position = strpos( $request, $anchor, $offset );
+
+		if ( false === $position || ( 0 < $offset && ! self::only_parent_join( substr( $request, $offset, $position - $offset ) ) ) ) {
+			return null;
+		}
+
+		return substr_replace( $request, $anchor . ' AND ' . self::restriction_sql( $ids ), $position, strlen( $anchor ) );
+
+	}
+
+
+	/**
+	 * Whether the SQL is empty or holds only the join WordPress adds to check
+	 * the parent's status.
+	 */
+	private static function only_parent_join( string $sql ): bool {
+
+		global $wpdb;
+
+		$sql = trim( $sql );
+
+		return '' === $sql || "LEFT JOIN {$wpdb->posts} AS p2 ON ({$wpdb->posts}.post_parent = p2.ID)" === $sql;
+
+	}
+
+
+	/**
+	 * Adds the restriction to the WHERE that earlier callbacks built.
+	 *
+	 * @param int[]|null $ids
+	 */
+	private static function restricted_where( string $where, ?array $ids ): string {
+
+		return self::wrapped_where( $where ) . ' AND ' . self::restriction_sql( $ids );
+
+	}
+
+
+	/**
+	 * Wraps WHERE conditions so a top-level `OR` in them cannot escape the
+	 * restriction, and ends them with a newline, so a trailing line comment
+	 * cannot swallow what follows.
+	 */
+	private static function wrapped_where( string $where ): string {
+
+		return ' AND (1=1 ' . $where . "\n)";
+
+	}
+
+
+	/**
+	 * The visibility clause, and the requested IDs.
+	 *
+	 * @param int[]|null $ids
+	 */
+	private static function restriction_sql( ?array $ids ): string {
+
+		global $wpdb;
+
+		$sql = self::post_visibility_sql();
+
+		if ( null !== $ids ) {
+			$sql .= " AND {$wpdb->posts}.ID IN (" . implode( ',', $ids ) . ')';
+		}
+
+		return $sql;
 
 	}
 
