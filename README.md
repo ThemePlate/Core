@@ -1,5 +1,7 @@
 # ThemePlate Core
 
+Upgrading from 2.x? See [UPGRADE.md](UPGRADE.md).
+
 > Houses the common codes used by the packages:
 
 - [Meta](https://github.com/ThemePlate/Meta)
