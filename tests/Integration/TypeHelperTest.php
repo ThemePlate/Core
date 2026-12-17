@@ -173,7 +173,7 @@ class TypeHelperTest extends \WP_UnitTestCase {
 	 *
 	 * @return string The output, or "die:<status>:<message>".
 	 */
-	private function fire( string $type, array $request ): string {
+	private function fire( string $type, array $request, ?string $nonce = null ): string {
 		$hook     = 'wp_ajax_themeplate_type_' . $type . 's';
 		$callback = match ( $type ) {
 			'user' => array( TypeHelper::class, 'get_users' ),
@@ -186,7 +186,7 @@ class TypeHelperTest extends \WP_UnitTestCase {
 		add_action( $hook, $callback );
 
 		$_GET                    = $request;
-		$_REQUEST['_ajax_nonce'] = wp_create_nonce( AssetsHelper::LOADER_ACTION );
+		$_REQUEST['_ajax_nonce'] = $nonce ?? wp_create_nonce( AssetsHelper::LOADER_ACTION );
 
 		ob_start();
 
@@ -223,6 +223,22 @@ class TypeHelperTest extends \WP_UnitTestCase {
 		$this->assertSame( $answer, $this->fire( $type, $request ) );
 		$this->assertSame( 'die:403:-1', $this->fire( $type, array( 'signature' => 'x' ) + $request ) );
 		$this->assertSame( '{"results":[],"pagination":{"more":false}}', $this->fire( $type, $this->signed_request( $type, $options, array( 'ids__in' => 'x' ) ) ) );
+	}
+
+	/**
+	 * @dataProvider for_each_type
+	 */
+	public function test_hooked_entry_points_check_the_nonce_first( string $type, array $options ): void {
+		$this->log_in( 'editor' );
+
+		$request = $this->signed_request( $type, $options );
+
+		$this->assertSame( 'die:403:-1', $this->fire( $type, $request, 'invalid' ) );
+		$this->assertSame( 'die:403:-1', $this->fire( $type, $request, wp_create_nonce( 'other' ) ), 'a nonce for another action' );
+
+		$this->log_in( 'subscriber' );
+
+		$this->assertSame( 'die:403:-1', $this->fire( $type, $request, 'invalid' ), 'before the capability' );
 	}
 
 	/**
