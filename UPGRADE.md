@@ -66,3 +66,30 @@
   Values that earlier saves removed are not restored.
 - Migrate: no code change.
 - Also in: v2.19.0
+
+### Deprecations
+
+#### `TypeField::get_posts()`, `get_users()` and `get_terms()`
+
+- Affects: code that calls these methods, and code that names them in `remove_action()` or
+  `has_action()`.
+- If not migrated: nothing changes in 3.x. They keep working, with no runtime notice, and
+  are removed in 4.0. Their docblocks mark them `@deprecated`, for tools that read it.
+- Migrate: call `ThemePlate\Core\Helper\TypeHelper::get_posts()`, `get_users()` or
+  `get_terms()` instead:
+
+  ```php
+  // 2.x
+  TypeField::get_posts();
+  // 3.0
+  TypeHelper::get_posts();
+  ```
+
+  A `TypeField` subclass that overrides `get_action_name()` passes its action name, as
+  the deprecated methods do: `TypeHelper::get_posts( static::get_action_name( 'post' ) );`.
+
+  Through 3.x, lookup fields still hook the `TypeField` methods on the
+  `wp_ajax_themeplate_type_posts`, `wp_ajax_themeplate_type_users` and
+  `wp_ajax_themeplate_type_terms` actions, so `remove_action()` calls that name them keep
+  working. 4.0 removes them and hooks the `TypeHelper` methods instead: change those calls
+  when you move to 4.0.

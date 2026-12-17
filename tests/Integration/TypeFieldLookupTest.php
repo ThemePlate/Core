@@ -5,6 +5,7 @@ namespace Tests\Integration;
 use ReflectionMethod;
 use ThemePlate\Core\Field\TypeField;
 use ThemePlate\Core\Helper\AssetsHelper;
+use ThemePlate\Core\Helper\TypeHelper;
 use WP_HTML_Tag_Processor;
 use WP_Query;
 use WP_Term_Query;
@@ -407,7 +408,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	 * @return mixed
 	 */
 	private static function invoke( string $method, ...$args ) {
-		$reflection = new ReflectionMethod( TypeField::class, $method );
+		$reflection = new ReflectionMethod( TypeHelper::class, $method );
 
 		$reflection->setAccessible( true );
 
@@ -1323,7 +1324,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		$field = $this->render( 'post', $options );
 
 		$_GET = wp_slash( $this->request( $field ) );
-		$this->assertSame( wp_slash( array_merge( $options, array( 'note' => 'x"y' ) ) ), self::invoke( 'verified_options', 'post' ) );
+		$this->assertSame( wp_slash( array_merge( $options, array( 'note' => 'x"y' ) ) ), self::invoke( 'verified_options', $_GET, 'themeplate_type_posts' ) );
 		$this->assertSame( array( $page ), $this->ids( $this->lookup( 'post', $this->request( $field ) ) ) );
 	}
 
@@ -1634,7 +1635,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 		$_GET = wp_slash( $this->request( $this->render( $type, self::CONFIGS[ $type ] ) ) );
 
 		$this->assertSame( $json, $this->legacy_attribute( $type ) );
-		$this->assertSame( wp_slash( $legacy['options'] ), self::invoke( 'verified_options', $type ) );
+		$this->assertSame( wp_slash( $legacy['options'] ), self::invoke( 'verified_options', $_GET, 'themeplate_type_' . $type . 's' ) );
 	}
 
 	/**
