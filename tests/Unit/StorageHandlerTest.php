@@ -74,7 +74,7 @@ class StorageHandlerTest extends AbstractTestCase {
 		);
 	}
 
-	public static function for_stored_values(): array {
+	public static function for_non_empty_values(): array {
 		return array(
 			'string zero' => array( '0' ),
 			'int zero'    => array( 0 ),
@@ -87,7 +87,7 @@ class StorageHandlerTest extends AbstractTestCase {
 	}
 
 	/**
-	 * @dataProvider for_stored_values
+	 * @dataProvider for_non_empty_values
 	 * @param mixed $stored
 	 */
 	public function test_stored_value_is_returned_as_stored( $stored ): void {
@@ -108,6 +108,10 @@ class StorageHandlerTest extends AbstractTestCase {
 	 */
 	public function test_empty_value_returns_field_default( $stored ): void {
 		$this->assertSame( 'DFLT', $this->handler( $stored )->get_value( $this->field( false, 'DFLT' ), '', '1' ) );
+	}
+
+	public function test_empty_read_of_repeatable_field_returns_its_default(): void {
+		$this->assertSame( array( 'DFLT' ), $this->handler( array() )->get_value( $this->field( true, 'DFLT' ), '', '1' ) );
 	}
 
 	public function test_empty_value_without_default_returns_field_fallback(): void {
