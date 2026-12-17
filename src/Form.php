@@ -10,6 +10,7 @@
 namespace ThemePlate\Core;
 
 use ThemePlate\Core\Helper\AssetsHelper;
+use ThemePlate\Core\Helper\FieldsHelper;
 use ThemePlate\Core\Helper\MainHelper;
 use ThemePlate\Core\Helper\MetaHelper;
 use ThemePlate\Core\Interfaces\FieldsInterface;
@@ -74,7 +75,8 @@ abstract class Form implements FieldsInterface {
 	/**
 	 * @param FConfig $config
 	 */
-	abstract protected function initialize( array &$config ): void;
+	protected function initialize( array &$config ): void {
+	}
 
 
 	abstract protected function fields_group_key(): string;
@@ -83,7 +85,45 @@ abstract class Form implements FieldsInterface {
 	abstract protected function maybe_nonce_fields( string $current_id ): void;
 
 
-	abstract public function get_config(): Config;
+	public function get_config(): Config {
+
+		return new Config( $this->config['data_prefix'], $this->fields );
+
+	}
+
+
+	/**
+	 * @param array<mixed> $data
+	 * @return array<mixed>
+	 */
+	public function build_schema( array $data ): array {
+
+		if ( ! $this->fields instanceof Fields ) {
+			return $data;
+		}
+
+		$schema = FieldsHelper::build_schema( $this->fields, $this->config['data_prefix'] );
+
+		return array_merge(
+			$data,
+			$schema,
+		);
+
+	}
+
+
+	/**
+	 * Calls the callback now if `init` has fired, else hooks it on `init`.
+	 */
+	protected function defer_to_init( callable $callback ): void {
+
+		if ( did_action( 'init' ) ) {
+			$callback();
+		} else {
+			add_action( 'init', $callback );
+		}
+
+	}
 
 
 	/**
