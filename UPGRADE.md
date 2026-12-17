@@ -60,7 +60,9 @@
   `''`, empty lists) are still removed. A repeatable group row whose only filled value is
   a zero is saved instead of dropped. Whether a zero placed directly in a field's
   top-level value is kept depends on the package that saves the field. A select whose
-  stored zero matches one of its options renders it as chosen. A group sub-field default
-  of `0` or `'0'` is kept. Values that earlier saves removed are not restored.
+  option keys include `0` but are not exactly `0`, `1`, `2`, ... in order, such as
+  `array( 5 => 'Five', 0 => 'Zero' )`, renders a stored zero as chosen; any other select
+  renders a stored zero as before. A group sub-field default of `0` or `'0'` is kept.
+  Values that earlier saves removed are not restored.
 - Migrate: no code change.
 - Also in: v2.19.0
