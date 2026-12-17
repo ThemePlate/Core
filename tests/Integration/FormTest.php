@@ -51,4 +51,167 @@ class FormTest extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( '<div class="postbox-header"><h2 class="hndle"><span>Test Box</span></h2><div class="handle-actions hide-if-no-js">', $output );
 	}
+
+	protected function minimal_form( array $config = array() ): Form {
+		return new class( 'Minimal Box', $config ) extends Form {
+			protected function get_handler(): Handler {
+				return new class() extends Handler {
+					public function get_value( Field $field, string $data_prefix, string $current_id ) {
+						return null;
+					}
+				};
+			}
+
+			protected function fields_group_key(): string {
+				return 'minimal';
+			}
+
+			protected function maybe_nonce_fields( string $current_id ): void {}
+		};
+	}
+
+	public function test_a_subclass_needs_only_the_handler_group_key_and_nonce_methods(): void {
+		$form = $this->minimal_form( array( 'data_prefix' => 'prefix_' ) );
+
+		$form->fields(
+			array(
+				'one' => array( 'type' => 'text' ),
+				'two' => array( 'type' => 'date' ),
+			)
+		);
+
+		$config = $form->get_config();
+
+		$this->assertInstanceOf( Config::class, $config );
+		$this->assertSame( array( 'prefix_one', 'prefix_two' ), array_keys( $config->get_fields() ) );
+		$this->assertInstanceOf( Field\DateField::class, $config->get_fields()['prefix_two'] );
+	}
+
+	public function test_get_config_holds_no_fields_when_none_are_set(): void {
+		$this->assertSame( array(), $this->minimal_form()->get_config()->get_fields() );
+	}
+
+	public function test_build_schema_adds_the_prefixed_field_schemas_to_the_data(): void {
+		$form = $this->minimal_form( array( 'data_prefix' => 'prefix_' ) );
+
+		$form->fields(
+			array(
+				'one' => array( 'type' => 'text' ),
+				'two' => array( 'type' => 'link' ),
+			)
+		);
+
+		$data = array(
+			'existing'   => array( 'type' => 'boolean' ),
+			'prefix_one' => array( 'type' => 'integer' ),
+		);
+
+		$this->assertSame(
+			array(
+				'existing'   => array( 'type' => 'boolean' ),
+				'prefix_one' => array(
+					'type'    => 'string',
+					'default' => '',
+				),
+				'prefix_two' => array(
+					'type'       => 'object',
+					'default'    => array(
+						'url'    => '',
+						'text'   => '',
+						'target' => '',
+					),
+					'properties' => array(
+						'url'    => array(
+							'type'    => 'string',
+							'default' => '',
+						),
+						'text'   => array(
+							'type'    => 'string',
+							'default' => '',
+						),
+						'target' => array(
+							'type'    => 'string',
+							'default' => '',
+						),
+					),
+				),
+			),
+			$form->build_schema( $data )
+		);
+	}
+
+	public function test_build_schema_returns_the_data_unchanged_when_no_fields_are_set(): void {
+		$data = array( 'existing' => array( 'type' => 'boolean' ) );
+
+		$this->assertSame( $data, $this->minimal_form()->build_schema( $data ) );
+	}
+
+	protected function deferring_form( callable $callback ): Form {
+		return new class( $callback ) extends Form {
+			public function __construct( callable $callback ) {
+				parent::__construct( 'Deferring Box' );
+
+				$this->defer_to_init( $callback );
+			}
+
+			protected function get_handler(): Handler {
+				return new class() extends Handler {
+					public function get_value( Field $field, string $data_prefix, string $current_id ) {
+						return null;
+					}
+				};
+			}
+
+			protected function fields_group_key(): string {
+				return 'deferring';
+			}
+
+			protected function maybe_nonce_fields( string $current_id ): void {}
+		};
+	}
+
+	public function test_defer_to_init_calls_the_callback_now_once_init_has_fired(): void {
+		$spy = new class() {
+			public int $calls = 0;
+
+			public function run(): void {
+				++$this->calls;
+			}
+		};
+
+		$this->assertGreaterThan( 0, did_action( 'init' ) );
+
+		$this->deferring_form( array( $spy, 'run' ) );
+
+		$this->assertSame( 1, $spy->calls );
+		$this->assertFalse( has_action( 'init', array( $spy, 'run' ) ) );
+	}
+
+	public function test_defer_to_init_hooks_the_callback_on_init_before_it_fires(): void {
+		$spy = new class() {
+			public int $calls = 0;
+
+			public function run(): void {
+				++$this->calls;
+			}
+		};
+
+		$fired = $GLOBALS['wp_actions']['init'];
+
+		unset( $GLOBALS['wp_actions']['init'] );
+
+		try {
+			$this->deferring_form( array( $spy, 'run' ) );
+		} finally {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$GLOBALS['wp_actions']['init'] = $fired;
+		}
+
+		try {
+			$this->assertSame( 0, $spy->calls );
+			$this->assertSame( 10, has_action( 'init', array( $spy, 'run' ) ) );
+		} finally {
+			remove_action( 'init', array( $spy, 'run' ) );
+		}
+	}
 }
