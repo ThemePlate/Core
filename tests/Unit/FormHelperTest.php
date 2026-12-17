@@ -31,7 +31,7 @@ class FormHelperTest extends AbstractTestCase {
 			$field = FormHelper::make_field( 'test', compact( 'type' ) );
 
 			$this->assertInstanceOf( Field::class, $field );
-			$this->assertSame( $namespace . '\\' . $base, get_class( $field ) );
+			$this->assertSame( $namespace . '\\' . $base, $field::class );
 			self::render_no_issues( $field );
 		}
 	}

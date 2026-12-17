@@ -55,15 +55,11 @@ class TypeField extends Field {
 
 		$type = self::get_correct_type( $type );
 
-		switch ( $type ) {
-			case 'users':
-				return array( self::class, 'get_users' );
-			case 'terms':
-				return array( self::class, 'get_terms' );
-			case 'posts':
-			default:
-				return array( self::class, 'get_posts' );
-		}
+		return match ( $type ) {
+			'users' => array( self::class, 'get_users' ),
+			'terms' => array( self::class, 'get_terms' ),
+			default => array( self::class, 'get_posts' ),
+		};
 
 	}
 

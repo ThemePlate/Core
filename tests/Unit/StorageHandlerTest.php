@@ -19,19 +19,14 @@ class StorageHandlerTest extends AbstractTestCase {
 	 */
 	private function handler( $stored, ?ArrayObject $reads = null ): StorageHandler {
 		return new class( $stored, $reads ?? new ArrayObject() ) extends StorageHandler {
-			/** @var mixed */
-			private $stored;
-
-			/** @var ArrayObject<int, array{string, string, bool}> */
-			private ArrayObject $reads;
-
 			/**
 			 * @param mixed $stored
 			 * @param ArrayObject<int, array{string, string, bool}> $reads
 			 */
-			public function __construct( $stored, ArrayObject $reads ) {
-				$this->stored = $stored;
-				$this->reads  = $reads;
+			public function __construct(
+				private $stored,
+				private ArrayObject $reads,
+			) {
 			}
 
 			protected function read( string $key, string $current_id, bool $single ): mixed {

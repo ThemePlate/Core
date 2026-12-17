@@ -53,15 +53,13 @@ abstract class Form implements FieldsInterface {
 	 * @var FConfig
 	 */
 	protected array $config;
-	protected string $title;
 
 
 	/**
 	 * @param array<string, mixed> $config
 	 */
-	public function __construct( string $title, array $config = array() ) {
+	public function __construct( protected string $title, array $config = array() ) {
 
-		$this->title  = $title;
 		$this->config = $this->check( $config );
 
 		$this->handler = $this->get_handler();

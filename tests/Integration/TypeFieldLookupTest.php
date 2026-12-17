@@ -410,8 +410,6 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	private static function invoke( string $method, ...$args ) {
 		$reflection = new ReflectionMethod( TypeHelper::class, $method );
 
-		$reflection->setAccessible( true );
-
 		return $reflection->invoke( null, ...$args );
 	}
 
@@ -1292,7 +1290,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	}
 
 	public function test_signed_options_survive_the_attribute_round_trip(): void {
-		list( $json, $query ) = self::LEGACY['roundtrip'];
+		[$json, $query] = self::LEGACY['roundtrip'];
 
 		$labelled = $this->post( self::$other, 'publish' );
 
@@ -1385,7 +1383,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	}
 
 	public function test_requested_post_ids_only_narrow_the_configured_query(): void {
-		list( $a, $b, $c ) = self::factory()->post->create_many( 3, array( 'post_author' => self::$other ) );
+		[$a, $b, $c] = self::factory()->post->create_many( 3, array( 'post_author' => self::$other ) );
 
 		$draft = $this->post( self::$other, 'draft' );
 		$ids   = array( 'ids__in' => array( $a, $b, $draft ) );
@@ -1430,7 +1428,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	}
 
 	public function test_requested_user_ids_only_narrow_the_configured_query(): void {
-		list( $a, $b, $c ) = self::factory()->user->create_many( 3, array( 'role' => 'editor' ) );
+		[$a, $b, $c] = self::factory()->user->create_many( 3, array( 'role' => 'editor' ) );
 
 		$find = fn( array $options ) => $this->ids( $this->find( 'user', array_merge( array( 'role' => array( 'editor' ) ), $options ), self::$author, array( 'ids__in' => array( $a, $b, self::$author ) ) ) );
 
@@ -1581,11 +1579,11 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	}
 
 	public function test_requested_term_ids_only_narrow_the_configured_query(): void {
-		list( $a, $b, $c ) = $this->terms( 'category', 3 );
+		[$a, $b, $c] = $this->terms( 'category', 3 );
 
-		list( $child ) = $this->terms( 'category', 1, array( 'parent' => $a ) );
-		list( $tag )   = $this->terms( 'post_tag', 1 );
-		$find          = fn( array $options ) => $this->ids(
+		[$child] = $this->terms( 'category', 1, array( 'parent' => $a ) );
+		[$tag]   = $this->terms( 'post_tag', 1 );
+		$find    = fn( array $options ) => $this->ids(
 			$this->find(
 				'term',
 				array_merge(
@@ -1627,7 +1625,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	 * @dataProvider for_parity
 	 */
 	public function test_signed_options_reach_the_query_as_the_legacy_request_did( string $type ): void {
-		list( $json, $query ) = self::LEGACY[ $type ];
+		[$json, $query] = self::LEGACY[ $type ];
 
 		parse_str( $query, $legacy );
 		wp_set_current_user( self::$editor );
@@ -1642,7 +1640,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 	 * @dataProvider for_parity
 	 */
 	public function test_signed_lookup_returns_the_legacy_results( string $type ): void {
-		list( , $query ) = self::LEGACY[ $type ];
+		[, $query] = self::LEGACY[ $type ];
 
 		$ranked = function ( string $status, string $post_type, string $rank ): int {
 			$post = $this->post( self::$other, $status, array( 'post_type' => $post_type ) );
@@ -1732,7 +1730,7 @@ class TypeFieldLookupTest extends \WP_UnitTestCase {
 				$ids = wp_list_pluck( (array) ( new WP_Query( array_merge( $defaults, $options, array( 'paged' => 1 ) ) ) )->posts, 'ID' );
 		}
 
-		$ids = array_map( 'intval', $ids );
+		$ids = array_map( intval( ... ), $ids );
 
 		sort( $ids );
 

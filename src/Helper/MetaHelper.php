@@ -50,7 +50,7 @@ class MetaHelper {
 	 */
 	private static function id_check( string $type, string $current_id, array $wanted_ids ): bool {
 
-		$result = in_array( $current_id, array_map( 'strval', $wanted_ids ), true );
+		$result = in_array( $current_id, array_map( strval( ... ), $wanted_ids ), true );
 
 		if ( 'hide' === $type ) {
 			return ! $result;

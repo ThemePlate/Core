@@ -142,14 +142,11 @@ class TypeHelper {
 		$page   = self::requested_page( $request );
 		$search = self::request_search( $request );
 
-		switch ( $type ) {
-			case 'user':
-				return self::query_users( $options, $ids, $page, $search );
-			case 'term':
-				return self::query_terms( $options, $ids, $page, $search );
-			default:
-				return self::query_posts( $options, $ids, $page, $search );
-		}
+		return match ( $type ) {
+			'user' => self::query_users( $options, $ids, $page, $search ),
+			'term' => self::query_terms( $options, $ids, $page, $search ),
+			default => self::query_posts( $options, $ids, $page, $search ),
+		};
 
 	}
 
@@ -653,7 +650,7 @@ class TypeHelper {
 			}
 		}
 
-		list( $mantissa, $exponent ) = explode( 'e', $scientific );
+		[$mantissa, $exponent] = explode( 'e', $scientific );
 
 		$sign   = $number < 0 ? '-' : '';
 		$digits = rtrim( str_replace( array( '-', '.' ), '', $mantissa ), '0' );
@@ -716,7 +713,7 @@ class TypeHelper {
 		}
 
 		$ids = $request['ids__in'];
-		$ids = array_map( 'intval', array_filter( is_array( $ids ) ? $ids : array( $ids ), 'is_scalar' ) );
+		$ids = array_map( intval( ... ), array_filter( is_array( $ids ) ? $ids : array( $ids ), is_scalar( ... ) ) );
 
 		return array_values( array_unique( array_filter( $ids, fn( int $id ): bool => 0 < $id ) ) );
 
@@ -780,7 +777,7 @@ class TypeHelper {
 		$anchor = 'WHERE 1=1';
 
 		if ( null !== $seen['where'] ) {
-			return false !== strpos( $request, $anchor . ' ' . $seen['where'] ) ? $request : null;
+			return str_contains( $request, $anchor . ' ' . $seen['where'] ) ? $request : null;
 		}
 
 		if ( $request !== $recorded ) {
