@@ -207,9 +207,11 @@ class FormTest extends WP_UnitTestCase {
 			$GLOBALS['wp_actions']['init'] = $fired;
 		}
 
-		$this->assertSame( 0, $spy->calls );
-		$this->assertSame( 10, has_action( 'init', array( $spy, 'run' ) ) );
-
-		remove_action( 'init', array( $spy, 'run' ) );
+		try {
+			$this->assertSame( 0, $spy->calls );
+			$this->assertSame( 10, has_action( 'init', array( $spy, 'run' ) ) );
+		} finally {
+			remove_action( 'init', array( $spy, 'run' ) );
+		}
 	}
 }
