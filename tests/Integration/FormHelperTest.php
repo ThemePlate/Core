@@ -38,7 +38,6 @@ class FormHelperTest extends WP_UnitTestCase {
 		require_once ABSPATH . 'wp-includes/class-wp-editor.php';
 
 		$printed = new ReflectionProperty( _WP_Editors::class, 'link_dialog_printed' );
-		$printed->setAccessible( true );
 		$printed->setValue( null, false );
 		wp_dequeue_script( 'themeplate-script' );
 
