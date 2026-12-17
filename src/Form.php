@@ -108,19 +108,8 @@ abstract class Form implements FieldsInterface {
 	/** @noinspection PhpUnused */
 	public function layout_postbox( string $current_id ): void {
 
-		global $wp_version;
-
 		printf( '<div id="themeplate_%s" class="tpo postbox">', esc_attr( $this->config['form_id'] ) );
 
-		if ( version_compare( $wp_version ?? '0', '5.5', '<' ) ) {
-			echo '<button type="button" class="handlediv button-link" aria-expanded="true">';
-				/* translators: %s: metabox title */
-				echo '<span class="screen-reader-text">' . esc_html( sprintf( __( 'Toggle panel: %s' ), $this->title ) ) . '</span>';
-				echo '<span class="toggle-indicator" aria-hidden="true"></span>';
-			echo '</button>';
-
-			echo '<h2 class="hndle"><span>' . esc_html( $this->title ) . '</span></h2>';
-		} else {
 			echo '<div class="postbox-header">';
 				echo '<h2 class="hndle"><span>' . esc_html( $this->title ) . '</span></h2>';
 
@@ -132,7 +121,6 @@ abstract class Form implements FieldsInterface {
 					echo '</button>';
 				echo '</div>';
 			echo '</div>';
-		}
 
 			echo '<div class="inside">';
 				$this->layout_inside( $current_id );
