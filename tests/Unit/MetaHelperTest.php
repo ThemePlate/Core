@@ -309,6 +309,61 @@ class MetaHelperTest extends AbstractTestCase {
 		$this->assertSame( $expected, MetaHelper::normalize_options( $container ) );
 	}
 
+	public function for_bare_callback_options(): array {
+		$callbacks = array(
+			'closure'              => fn( string $id ): bool => is_numeric( $id ),
+			'function-name string' => 'is_numeric',
+			'invokable object'     => new class() {
+				public function __invoke( string $id ): bool {
+					return is_numeric( $id );
+				}
+			},
+		);
+
+		$visibility = array(
+			'show' => array(
+				'911'    => true,
+				'tester' => false,
+			),
+			'hide' => array(
+				'911'    => false,
+				'tester' => true,
+			),
+		);
+
+		$data = array();
+
+		foreach ( $visibility as $type => $ids ) {
+			foreach ( $callbacks as $name => $callback ) {
+				foreach ( $ids as $current_id => $expected ) {
+					$data[ "bare {$type}_on {$name} with id {$current_id}" ] = array( $type, $callback, (string) $current_id, $expected );
+				}
+			}
+		}
+
+		return $data;
+	}
+
+	/**
+	 * @dataProvider for_bare_callback_options
+	 */
+	public function test_bare_callback_option_works_as_the_wrapped_callback( string $type, callable $callback, string $current_id, bool $expected ): void {
+		$key = $type . '_on';
+
+		/** @var array<string, mixed> $bare_config */
+		$bare_config = array( $key => $callback );
+		/** @var array<string, mixed> $wrapped_config */
+		$wrapped_config = array( $key => array( $callback ) );
+
+		$bare    = MetaHelper::normalize_options( $bare_config );
+		$wrapped = MetaHelper::normalize_options( $wrapped_config );
+
+		$this->assertSame( array( $key . '_cb' => $callback ), $bare );
+		$this->assertSame( $wrapped, $bare );
+		$this->assertSame( $expected, MetaHelper::should_display( $bare, $current_id ) );
+		$this->assertSame( $expected, MetaHelper::should_display( $wrapped, $current_id ) );
+	}
+
 	public function for_render_options(): array {
 		// phpcs:disable WordPress.Arrays.MultipleStatementAlignment.DoubleArrowNotAligned
 		return array(

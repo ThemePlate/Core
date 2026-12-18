@@ -12,6 +12,7 @@ use ThemePlate\Core\Field\InputField;
 use ThemePlate\Core\Field\GroupField;
 use ThemePlate\Core\Field\LinkField;
 use ThemePlate\Core\Helper\FormHelper;
+use ThemePlate\Core\Helper\MetaHelper;
 use ThemePlate\Core\Fields;
 
 class FieldTest extends AbstractTestCase {
@@ -541,6 +542,31 @@ class FieldTest extends AbstractTestCase {
 
 		$this->assertIsString( $output );
 		$this->assertStringContainsString( 'test_group_visible', $output );
+	}
+
+	public function test_bare_show_on_and_hide_on_callbacks_decide_visibility(): void {
+		$show_on = new class() {
+			public function __invoke( string $id ): bool {
+				return 'show-false' !== $id;
+			}
+		};
+
+		$field = new InputField(
+			'test',
+			array(
+				'type'    => 'text',
+				'show_on' => $show_on,
+				'hide_on' => 'is_numeric',
+			)
+		);
+
+		$config = $field->get_config();
+
+		$this->assertSame( $show_on, $config['show_on_cb'] ?? null );
+		$this->assertSame( 'is_numeric', $config['hide_on_cb'] ?? null );
+		$this->assertTrue( MetaHelper::should_display( $config, 'visible' ) );
+		$this->assertFalse( MetaHelper::should_display( $config, '42' ) );
+		$this->assertFalse( MetaHelper::should_display( $config, 'show-false' ) );
 	}
 
 

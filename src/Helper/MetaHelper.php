@@ -89,6 +89,10 @@ class MetaHelper {
 
 		$value = $container[ $type ];
 
+		if ( ( is_string( $value ) || is_object( $value ) ) && is_callable( $value ) ) {
+			$value = array( $value );
+		}
+
 		if ( ! MainHelper::is_sequential( $value ) ) {
 			$container[ $type ] = array( $value );
 			$value              = array( $value );
